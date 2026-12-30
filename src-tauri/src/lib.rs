@@ -1,5 +1,6 @@
 use proxy_core::{ProxyService, Storage};
 use tauri::{Manager, RunEvent, WindowEvent};
+#[cfg(debug_assertions)]
 use tracing_subscriber::EnvFilter;
 
 mod commands;
@@ -12,6 +13,7 @@ pub struct AppState {
     pub proxy_service: ProxyService,
 }
 
+#[cfg(debug_assertions)]
 fn init_tracing() {
     let env_filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,mandar_app_lib=debug,proxy_core=debug"));
@@ -21,6 +23,9 @@ fn init_tracing() {
         .with_target(false)
         .try_init();
 }
+
+#[cfg(not(debug_assertions))]
+fn init_tracing() {}
 
 fn stop_proxy_for_app(app_handle: &tauri::AppHandle) {
     let proxy_service = {
