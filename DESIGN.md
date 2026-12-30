@@ -63,6 +63,7 @@ Every pane shares two lines: **boxes start 14px in** (`--inset-box`) and **text 
 - **Heights**: 32px in content, 38px in the toolbar. The toolbar overrides `--control-height`, so primitives have no size prop.
 - **Shapes**: every control is a capsule. Lists and wells use 12px corners, groups 18px.
 - **Switch**: 44x22px track, 27x18px thumb, blue when on.
+- **Intercept switch**: the page title is the switch. White when off, muted green (`--accent-green`) when on, with a shimmer that wipes the new color across the text each way. Green is used nowhere else.
 - **Popup** (`SelectMenu`): `filled` in editors, `plain` (secondary value plus chevrons) at the end of a form row.
 - **Segmented control**: a neutral capsule inside a capsule track. Never blue.
 - **Toggle buttons** (`Aa`, `Regex`, `Pretty`): a normal button with `aria-pressed`.

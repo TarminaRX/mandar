@@ -42,6 +42,8 @@
   --accent-blue-hover: #1385ff;
   --accent-blue-text: #0067d6;
   --accent-blue-tint: rgba(0, 122, 255, 0.13);
+  --accent-green: #38874f;
+  --accent-green-glint: #9ed8ae;
   --accent-red: #c8372d;
   --on-accent: #ffffff;
 
@@ -107,6 +109,8 @@
   --accent-blue-hover: #2089ff;
   --accent-blue-text: #62adff;
   --accent-blue-tint: rgba(6, 125, 255, 0.24);
+  --accent-green: #74c78a;
+  --accent-green-glint: #d5f7de;
   --accent-red: #f0857b;
   --on-accent: #ffffff;
 
@@ -173,6 +177,8 @@
     --accent-blue-hover: #2089ff;
     --accent-blue-text: #62adff;
     --accent-blue-tint: rgba(6, 125, 255, 0.24);
+    --accent-green: #74c78a;
+    --accent-green-glint: #d5f7de;
     --accent-red: #f0857b;
     --on-accent: #ffffff;
 

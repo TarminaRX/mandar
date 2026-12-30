@@ -211,6 +211,10 @@
   white-space: nowrap;
 }
 
+.app-shell__title:has(button) {
+  overflow: visible;
+}
+
 .app-shell__subtitle {
   color: var(--label-secondary);
   font-size: var(--text-caption);

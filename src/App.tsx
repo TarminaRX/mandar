@@ -9,7 +9,6 @@ import {
 import { AppShell } from "./components/layout/AppShell";
 import { Button } from "./components/primitives/Button";
 import { Icon } from "./components/primitives/Icon";
-import { Toggle } from "./components/primitives/Toggle";
 import { classifyStatus } from "./domain/httpFormat";
 import {
   assertNever,
@@ -30,6 +29,7 @@ import {
   InterceptToolbarActions,
   InterceptView,
 } from "./features/intercept/InterceptView";
+import { InterceptTitleSwitch } from "./features/intercept/InterceptTitleSwitch";
 import { useInterceptSession } from "./features/intercept/useInterceptSession";
 import { HistoryToolbarActions } from "./features/history/HistoryToolbarActions";
 import { HistoryView } from "./features/history/HistoryView";
@@ -659,17 +659,17 @@ export function App(): ReactElement {
   const proxyRunning = proxyStatus?.running ?? false;
 
   let toolbarActions: ReactNode = null;
-  let titleAccessory: ReactNode = null;
+  let titleControl: ReactNode = null;
   if (activeView === "intercept") {
     toolbarActions = <InterceptToolbarActions session={interceptSession} />;
-    titleAccessory = (
-      <Toggle
+    // Remounting once the saved state loads keeps the title from shimmering at launch.
+    titleControl = (
+      <InterceptTitleSwitch
+        key={proxyStatus === null ? "loading" : "loaded"}
         checked={interceptEnabled}
         onCheckedChange={(enabled) => {
           void handleSetIntercept(enabled);
         }}
-        label="Intercept"
-        title="Intercept (Cmd+I)"
       />
     );
   } else if (activeView === "history") {
@@ -736,7 +736,7 @@ export function App(): ReactElement {
       onSelectView={setActiveView}
       viewTitle={VIEW_TITLES[activeView]}
       viewSubtitle={activeView === "history" && flows.length > 0 ? formatFlowCount(flows.length) : null}
-      titleAccessory={titleAccessory}
+      titleControl={titleControl}
       sidebarCollapsed={sidebarCollapsed}
       onToggleSidebar={() => setSidebarCollapsed((previous) => !previous)}
       pendingInterceptCount={pendingIntercepts.length}
