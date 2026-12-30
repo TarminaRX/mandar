@@ -46,7 +46,11 @@ impl CurlRequest {
         let skips_response_body = method == Method::HEAD;
 
         Ok(Self {
-            url: c_string(target.url())?,
+            url: c_string(format!(
+                "https://{}{}",
+                target.authority(),
+                target.path_and_query()
+            ))?,
             method: c_string(method.as_str())?,
             header_lines: header_lines(&request.headers)?,
             header_order: c_string(header_order(&request.headers))?,
@@ -59,14 +63,14 @@ impl CurlRequest {
     }
 }
 
-struct UpstreamTarget {
+pub(super) struct UpstreamTarget {
     host: String,
     port: u16,
     path_and_query: String,
 }
 
 impl UpstreamTarget {
-    fn parse(url: &str) -> Result<Self, ProxyError> {
+    pub(super) fn parse(url: &str) -> Result<Self, ProxyError> {
         let uri: Uri = url
             .parse()
             .map_err(|error| ProxyError::Proxy(format!("invalid upstream URL '{url}': {error}")))?;
@@ -82,15 +86,19 @@ impl UpstreamTarget {
         })
     }
 
-    fn url(&self) -> String {
+    pub(super) fn authority(&self) -> String {
         if self.port == DEFAULT_HTTPS_PORT {
-            return format!("https://{}{}", self.host, self.path_and_query);
+            return self.host.clone();
         }
-        format!("https://{}:{}{}", self.host, self.port, self.path_and_query)
+        format!("{}:{}", self.host, self.port)
+    }
+
+    pub(super) fn path_and_query(&self) -> &str {
+        &self.path_and_query
     }
 
     // curl's bundled resolver misses `.local` names, so the system resolver does the lookup.
-    async fn resolve(&self) -> Result<Option<CString>, ProxyError> {
+    pub(super) async fn resolve(&self) -> Result<Option<CString>, ProxyError> {
         let bare_host = self.host.trim_matches(['[', ']']);
         if bare_host.parse::<IpAddr>().is_ok() {
             return Ok(None);
@@ -156,7 +164,7 @@ fn header_order(headers: &[HttpHeader]) -> String {
     ordered_names.join(",")
 }
 
-fn contains_header(headers: &[HttpHeader], name: &str) -> bool {
+pub(super) fn contains_header(headers: &[HttpHeader], name: &str) -> bool {
     headers
         .iter()
         .any(|header| header.name.eq_ignore_ascii_case(name))
@@ -169,11 +177,15 @@ fn accepts_trailers(headers: &[HttpHeader]) -> bool {
     })
 }
 
-// Browsers write `User-Agent` but `sec-ch-ua` over HTTP/1.1. HTTP/2 lowercases every name anyway.
-fn wire_header_name(name: &str) -> String {
+// Browsers write `User-Agent`, `sec-ch-ua` and `Sec-WebSocket-Key` over HTTP/1.1. HTTP/2
+// lowercases every name anyway.
+pub(super) fn wire_header_name(name: &str) -> String {
     let lowercase_name = name.to_ascii_lowercase();
     if lowercase_name.starts_with("sec-ch-") {
         return lowercase_name;
+    }
+    if let Some(suffix) = lowercase_name.strip_prefix("sec-websocket-") {
+        return format!("Sec-WebSocket-{}", wire_header_name(suffix));
     }
 
     let mut wire_name = String::with_capacity(name.len());
@@ -189,7 +201,7 @@ fn wire_header_name(name: &str) -> String {
     wire_name
 }
 
-fn c_string(text: impl Into<Vec<u8>>) -> Result<CString, ProxyError> {
+pub(super) fn c_string(text: impl Into<Vec<u8>>) -> Result<CString, ProxyError> {
     CString::new(text).map_err(|error| {
         ProxyError::Proxy(format!("upstream request contains a NUL byte: {error}"))
     })

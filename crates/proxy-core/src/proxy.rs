@@ -9,6 +9,8 @@ use http::uri::Uri;
 use http::{Method, Request, Response, StatusCode, Version};
 use http_body_util::BodyExt;
 use hudsucker::{Body, HttpContext, HttpHandler, RequestOrResponse};
+use hyper::upgrade::OnUpgrade;
+use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
@@ -27,7 +29,7 @@ use crate::types::{
 };
 use crate::upstream::{
     available_impersonation_profiles, build_upstream_https_connector, headers_from_http,
-    UpstreamRequest, UpstreamTransport,
+    UpstreamRequest, UpstreamTransport, WebSocketConnection, WebSocketResponse,
 };
 
 const FLOW_BATCH_INTERVAL_MS: u64 = 50;
@@ -447,13 +449,14 @@ impl ProxyService {
         let upstream = UpstreamTransport::new(connector.clone(), &config)?;
         let ca = self.current_ca();
 
+        let shutdown_token = CancellationToken::new();
         let handler = ProxyHandler {
             pipeline: self.inner.pipeline.clone(),
             ca: ca.clone(),
             upstream,
+            shutdown_token: shutdown_token.clone(),
         };
 
-        let shutdown_token = CancellationToken::new();
         let shutdown_token_for_proxy = shutdown_token.clone();
 
         let proxy = hudsucker::Proxy::builder()
@@ -549,6 +552,7 @@ struct ProxyHandler {
     pipeline: Pipeline,
     ca: CaAuthority,
     upstream: UpstreamTransport,
+    shutdown_token: CancellationToken,
 }
 
 enum ProxyDecision {
@@ -570,8 +574,11 @@ impl ProxyHandler {
         ctx: &HttpContext,
         req: Request<Body>,
     ) -> Result<ProxyDecision, ProxyError> {
-        if req.method() == Method::CONNECT || is_websocket_upgrade(&req) {
+        if req.method() == Method::CONNECT {
             return Ok(ProxyDecision::Forward(req));
+        }
+        if is_websocket_upgrade(&req) {
+            return Ok(ProxyDecision::Respond(self.relay_websocket(req).await));
         }
 
         if !self.should_intercept(ctx, &req).await {
@@ -736,6 +743,51 @@ impl ProxyHandler {
             response_outcome.body,
         );
         Ok(ProxyDecision::Respond(response))
+    }
+
+    async fn relay_websocket(&self, mut req: Request<Body>) -> Response<Body> {
+        let client_upgrade = hyper::upgrade::on(&mut req);
+        let (parts, _) = req.into_parts();
+
+        let websocket_response = match request_url(&parts, "http") {
+            Ok(url) => {
+                self.upstream
+                    .open_websocket(UpstreamRequest {
+                        method: parts.method.to_string(),
+                        url,
+                        headers: headers_from_http(&parts.headers),
+                        body: Vec::new(),
+                    })
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+
+        match websocket_response {
+            Ok(WebSocketResponse::Accepted {
+                headers,
+                connection,
+            }) => {
+                tokio::spawn(tunnel_websocket(
+                    client_upgrade,
+                    connection,
+                    self.shutdown_token.clone(),
+                ));
+                build_websocket_accepted_response(headers)
+            }
+            Ok(WebSocketResponse::Refused(refusal)) => match refusal.body.collect().await {
+                Ok(collected) => build_response(
+                    refusal.status,
+                    refusal.headers,
+                    collected.to_bytes().to_vec(),
+                ),
+                Err(error) => build_text_response(502, &format!("proxy error: {error}\n")),
+            },
+            Err(error) => {
+                tracing::warn!(error = %error, "failed to open upstream WebSocket");
+                build_text_response(502, &format!("{error}\n"))
+            }
+        }
     }
 
     async fn complete_error_response(
@@ -916,17 +968,56 @@ fn protocol_label(version: Version) -> String {
 }
 
 fn is_websocket_upgrade(req: &Request<Body>) -> bool {
-    let has_upgrade_connection = req
-        .headers()
-        .get(header::CONNECTION)
+    req.method() == Method::GET
+        && header_lists_token(req, header::CONNECTION, "upgrade")
+        && header_lists_token(req, header::UPGRADE, "websocket")
+}
+
+fn header_lists_token(req: &Request<Body>, name: HeaderName, expected_token: &str) -> bool {
+    req.headers()
+        .get(name)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| {
             value
                 .split(',')
-                .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
-        });
+                .any(|token| token.trim().eq_ignore_ascii_case(expected_token))
+        })
+}
 
-    has_upgrade_connection && req.headers().contains_key(header::UPGRADE)
+async fn tunnel_websocket(
+    client_upgrade: OnUpgrade,
+    mut upstream_connection: Box<dyn WebSocketConnection>,
+    shutdown_token: CancellationToken,
+) {
+    let tunnel = async {
+        let client_connection = client_upgrade.await.map_err(std::io::Error::other)?;
+        let mut client_connection = TokioIo::new(client_connection);
+        tokio::io::copy_bidirectional(&mut client_connection, &mut upstream_connection).await
+    };
+
+    tokio::select! {
+        () = shutdown_token.cancelled() => {}
+        result = tunnel => {
+            if let Err(error) = result {
+                tracing::debug!(error = %error, "WebSocket tunnel ended early");
+            }
+        }
+    }
+}
+
+fn build_websocket_accepted_response(headers: Vec<HttpHeader>) -> Response<Body> {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+    for header in headers {
+        let Ok(header_name) = HeaderName::from_bytes(header.name.as_bytes()) else {
+            continue;
+        };
+        let Ok(header_value) = HeaderValue::from_bytes(header.value.as_bytes()) else {
+            continue;
+        };
+        response.headers_mut().append(header_name, header_value);
+    }
+    response
 }
 
 fn request_host(req: &Request<Body>) -> Option<String> {

@@ -6,12 +6,16 @@ use http::header::{HeaderName, HeaderValue};
 use hudsucker::Body;
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::connect::HttpConnector;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::error::ProxyError;
 use crate::types::{HttpHeader, ImpersonationProfileInfo, ProxyConfig};
 
 pub(crate) use hyper_client::build_upstream_https_connector;
-use hyper_client::{build_hyper_client, send_with_hyper, HyperClient};
+use hyper_client::{
+    build_hyper_client, build_websocket_client, open_websocket_with_hyper, send_with_hyper,
+    HyperClient,
+};
 #[cfg(feature = "impersonate")]
 use impersonation::Impersonator;
 
@@ -28,21 +32,35 @@ pub(crate) struct UpstreamResponse {
     pub(crate) body: Body,
 }
 
+pub(crate) enum WebSocketResponse {
+    Accepted {
+        headers: Vec<HttpHeader>,
+        connection: Box<dyn WebSocketConnection>,
+    },
+    Refused(UpstreamResponse),
+}
+
+/// The raw byte stream after a WebSocket handshake.
+pub(crate) trait WebSocketConnection: AsyncRead + AsyncWrite + Send + Unpin {}
+
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> WebSocketConnection for T {}
+
 #[derive(Clone)]
 pub(crate) struct UpstreamTransport {
     hyper_client: HyperClient,
+    websocket_client: HyperClient,
     #[cfg(feature = "impersonate")]
     impersonator: Option<Impersonator>,
 }
 
 impl UpstreamTransport {
-    #[cfg_attr(not(feature = "impersonate"), allow(unused_variables))]
     pub(crate) fn new(
         connector: HttpsConnector<HttpConnector>,
         config: &ProxyConfig,
     ) -> Result<Self, ProxyError> {
         Ok(Self {
             hyper_client: build_hyper_client(connector),
+            websocket_client: build_websocket_client(config.allow_insecure_upstream_tls)?,
             #[cfg(feature = "impersonate")]
             impersonator: Impersonator::from_config(config)?,
         })
@@ -60,6 +78,20 @@ impl UpstreamTransport {
         }
 
         send_with_hyper(&self.hyper_client, request).await
+    }
+
+    pub(crate) async fn open_websocket(
+        &self,
+        handshake: UpstreamRequest,
+    ) -> Result<WebSocketResponse, ProxyError> {
+        #[cfg(feature = "impersonate")]
+        if let Some(impersonator) = &self.impersonator {
+            if let Some(profile) = impersonator.profile_for(&handshake) {
+                return impersonator.open_websocket(handshake, profile).await;
+            }
+        }
+
+        open_websocket_with_hyper(&self.websocket_client, handshake).await
     }
 }
 
@@ -84,9 +116,20 @@ pub(crate) fn headers_from_http(headers: &http::HeaderMap) -> Vec<HttpHeader> {
 }
 
 fn forwarded_headers(headers: &[HttpHeader]) -> Vec<(HeaderName, HeaderValue)> {
+    valid_headers_except(headers, is_skipped_upstream_header)
+}
+
+fn websocket_headers(headers: &[HttpHeader]) -> Vec<(HeaderName, HeaderValue)> {
+    valid_headers_except(headers, is_skipped_websocket_header)
+}
+
+fn valid_headers_except(
+    headers: &[HttpHeader],
+    is_skipped: fn(&str) -> bool,
+) -> Vec<(HeaderName, HeaderValue)> {
     let mut forwarded = Vec::with_capacity(headers.len());
     for header in headers {
-        if is_skipped_upstream_header(&header.name) {
+        if is_skipped(&header.name) {
             continue;
         }
 
@@ -99,6 +142,12 @@ fn forwarded_headers(headers: &[HttpHeader]) -> Vec<(HeaderName, HeaderValue)> {
         forwarded.push((header_name, header_value));
     }
     forwarded
+}
+
+fn is_skipped_websocket_header(name: &str) -> bool {
+    let asks_for_the_upgrade =
+        name.eq_ignore_ascii_case("connection") || name.eq_ignore_ascii_case("upgrade");
+    is_skipped_upstream_header(name) && !asks_for_the_upgrade
 }
 
 fn is_skipped_upstream_header(name: &str) -> bool {

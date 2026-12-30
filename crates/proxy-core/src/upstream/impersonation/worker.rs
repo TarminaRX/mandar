@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void};
 use std::slice;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::thread;
 
 use bytes::Bytes;
@@ -12,16 +12,16 @@ use tokio::sync::mpsc;
 use crate::error::ProxyError;
 use crate::types::{HttpHeader, ImpersonationProfile};
 
+use super::connection::{configure_connection, ConnectionOptions};
 use super::curl::{
     describe_error, CurlEasy, CurlList, CurlMulti, ErrorBuffer, FinishedTransfer, SharedWithCurl,
     TransferId,
 };
-use super::{curl_target, CurlRequest, ResponseHead, ResponseWriter, Transfer};
+use super::{CurlRequest, ResponseHead, ResponseWriter, Transfer};
 
 const WORKER_THREAD_NAME: &str = "mandar-impersonate";
 // Only an upper bound: curl shortens it for its own timers and `CurlMulti::wake` ends it early.
 const MAX_WAIT_MS: c_int = 60_000;
-const CONNECT_TIMEOUT_SECONDS: i64 = 30;
 
 pub(super) fn spawn(
     multi: Arc<CurlMulti>,
@@ -199,20 +199,20 @@ impl ActiveTransfer {
     fn configure(&self, verifies_certificates: bool) -> Result<(), String> {
         let easy = &self.easy;
 
-        // The profile sets dozens of options, so everything Mandar needs its own way comes after it.
-        easy.impersonate_without_headers(curl_target(self.profile))?;
-        easy.set_long(sys::CURLOPT_HTTP_VERSION, sys::CURL_HTTP_VERSION_2TLS)?;
-
-        easy.set_string(sys::CURLOPT_URL, &self.request.url)?;
-        easy.set_string(sys::CURLOPT_PROTOCOLS_STR, c"https")?;
+        configure_connection(
+            easy,
+            ConnectionOptions {
+                profile: self.profile,
+                url: &self.request.url,
+                protocol: c"https",
+                http_version: sys::CURL_HTTP_VERSION_2TLS,
+                resolve_list: &self.resolve_list,
+                error_buffer: &self.error_buffer,
+                verifies_certificates,
+            },
+        )?;
         easy.set_long(sys::CURLOPT_PATH_AS_IS, 1)?;
         easy.set_long(sys::CURLOPT_FOLLOWLOCATION, 0)?;
-        easy.set_long(sys::CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_SECONDS)?;
-        easy.set_long(sys::CURLOPT_NOSIGNAL, 1)?;
-        // An empty string also ignores `https_proxy`, which could point back at Mandar.
-        easy.set_string(sys::CURLOPT_PROXY, c"")?;
-        easy.set_list(sys::CURLOPT_RESOLVE, &self.resolve_list)?;
-
         easy.unset_string(sys::CURLOPT_ACCEPT_ENCODING)?;
         easy.set_long(sys::CURLOPT_HTTP_CONTENT_DECODING, 0)?;
         easy.set_list(sys::CURLOPT_HTTPHEADER, &self.header_list)?;
@@ -226,16 +226,6 @@ impl ActiveTransfer {
         }
         easy.set_string(sys::CURLOPT_CUSTOMREQUEST, &self.request.method)?;
 
-        if verifies_certificates {
-            easy.set_long(sys::CURLOPT_SSL_VERIFYPEER, 1)?;
-            easy.set_long(sys::CURLOPT_SSL_VERIFYHOST, 2)?;
-            easy.set_root_certificates(root_certificates_pem())?;
-        } else {
-            easy.set_long(sys::CURLOPT_SSL_VERIFYPEER, 0)?;
-            easy.set_long(sys::CURLOPT_SSL_VERIFYHOST, 0)?;
-        }
-
-        easy.set_error_buffer(&self.error_buffer)?;
         easy.set_callback(
             sys::CURLOPT_HEADERFUNCTION,
             receive_header_line,
@@ -249,18 +239,6 @@ impl ActiveTransfer {
             &self.response,
         )
     }
-}
-
-fn root_certificates_pem() -> &'static [u8] {
-    static ROOT_CERTIFICATES_PEM: OnceLock<String> = OnceLock::new();
-    let pem_text = ROOT_CERTIFICATES_PEM.get_or_init(|| {
-        let certificates: Vec<pem::Pem> = webpki_root_certs::TLS_SERVER_ROOT_CERTS
-            .iter()
-            .map(|certificate| pem::Pem::new("CERTIFICATE", certificate.as_ref()))
-            .collect();
-        pem::encode_many(&certificates)
-    });
-    pem_text.as_bytes()
 }
 
 impl ResponseWriter {

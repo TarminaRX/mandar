@@ -15,9 +15,9 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use proxy_core::{
     CaExportFormat, Combinator, Condition, ConditionField, Direction, FlowDetail, FlowQuery,
-    FlowSummary, HttpHeader, InterceptDecision, InterceptEvent, JsonPatchOp, MatchMode,
-    PendingIntercept, ProxyConfig, ProxyError, ProxyService, RewriteAction, RewriteRule, RuleId,
-    Storage,
+    FlowSummary, HttpHeader, ImpersonationConfig, InterceptDecision, InterceptEvent, JsonPatchOp,
+    MatchMode, PendingIntercept, ProxyConfig, ProxyError, ProxyService, RewriteAction, RewriteRule,
+    RuleId, Storage,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -190,7 +190,10 @@ async fn spawn_http_server(handler: TestHandler) -> (SocketAddr, JoinHandle<()>)
     (addr, task)
 }
 
-async fn spawn_https_server(handler: TestHandler) -> (SocketAddr, JoinHandle<()>) {
+fn self_signed_localhost_certificate() -> (
+    rustls::pki_types::CertificateDer<'static>,
+    rustls::pki_types::PrivateKeyDer<'static>,
+) {
     let key_pair = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
         .expect("generate https test key");
     let mut params =
@@ -205,9 +208,14 @@ async fn spawn_https_server(handler: TestHandler) -> (SocketAddr, JoinHandle<()>
     let private_key = rustls::pki_types::PrivateKeyDer::from(
         rustls::pki_types::PrivatePkcs8KeyDer::from(key_pair.serialize_der()),
     );
+    (certificate.der().clone(), private_key)
+}
+
+async fn spawn_https_server(handler: TestHandler) -> (SocketAddr, JoinHandle<()>) {
+    let (certificate, private_key) = self_signed_localhost_certificate();
     let server_config = rustls::ServerConfig::builder()
         .with_no_client_auth()
-        .with_single_cert(vec![certificate.der().clone()], private_key)
+        .with_single_cert(vec![certificate], private_key)
         .expect("build https test server config");
 
     let tls_acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_config));
@@ -264,6 +272,66 @@ async fn spawn_https_server(handler: TestHandler) -> (SocketAddr, JoinHandle<()>
     });
 
     (addr, task)
+}
+
+async fn open_mitm_tunnel(
+    proxy: &ProxyService,
+    proxy_addr: SocketAddr,
+    data_dir: &Path,
+    upstream_port: u16,
+) -> tokio_rustls::client::TlsStream<TcpStream> {
+    let ca_der_path = data_dir.join("trusted-ca.der");
+    proxy
+        .export_ca_cert(&ca_der_path, CaExportFormat::Der)
+        .await
+        .expect("export ca der");
+    let ca_der = std::fs::read(&ca_der_path).expect("read ca der");
+
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store
+        .add(rustls::pki_types::CertificateDer::from(ca_der))
+        .expect("add proxy root ca");
+    let client_config = rustls::ClientConfig::builder()
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+
+    let mut tcp_stream = TcpStream::connect(proxy_addr)
+        .await
+        .expect("connect to proxy for CONNECT");
+    let connect_request = format!(
+        "CONNECT 127.0.0.1:{upstream_port} HTTP/1.1\r\nHost: 127.0.0.1:{upstream_port}\r\n\r\n"
+    );
+    tcp_stream
+        .write_all(connect_request.as_bytes())
+        .await
+        .expect("write CONNECT request");
+
+    let mut connect_response_bytes = Vec::new();
+    let mut single_byte = [0_u8; 1];
+    loop {
+        let bytes_read = tcp_stream
+            .read(&mut single_byte)
+            .await
+            .expect("read CONNECT response");
+        assert!(bytes_read > 0, "proxy closed before CONNECT response");
+        connect_response_bytes.push(single_byte[0]);
+        if connect_response_bytes.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let connect_response = String::from_utf8_lossy(&connect_response_bytes);
+    assert!(
+        connect_response.starts_with("HTTP/1.1 200"),
+        "CONNECT failed: {connect_response}"
+    );
+
+    let tls_connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
+    let server_name =
+        rustls::pki_types::ServerName::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST).into());
+    tls_connector
+        .connect(server_name, tcp_stream)
+        .await
+        .expect("TLS handshake through MITM proxy")
 }
 
 async fn send_proxy_http(
@@ -1046,58 +1114,7 @@ async fn https_connect_mitm_decrypts_rewrites_and_records_plaintext() {
         .await
         .expect("save https response rule");
 
-    let ca_der_path = data_dir.join("trusted-ca.der");
-    proxy
-        .export_ca_cert(&ca_der_path, CaExportFormat::Der)
-        .await
-        .expect("export ca der");
-    let ca_der = std::fs::read(&ca_der_path).expect("read ca der");
-
-    let mut root_store = rustls::RootCertStore::empty();
-    root_store
-        .add(rustls::pki_types::CertificateDer::from(ca_der))
-        .expect("add proxy root ca");
-    let client_config = rustls::ClientConfig::builder()
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-
-    let mut tcp_stream = TcpStream::connect(proxy_addr)
-        .await
-        .expect("connect to proxy for CONNECT");
-    let connect_request = format!(
-        "CONNECT 127.0.0.1:{upstream_port} HTTP/1.1\r\nHost: 127.0.0.1:{upstream_port}\r\n\r\n"
-    );
-    tcp_stream
-        .write_all(connect_request.as_bytes())
-        .await
-        .expect("write CONNECT request");
-
-    let mut connect_response_bytes = Vec::new();
-    let mut single_byte = [0_u8; 1];
-    loop {
-        let bytes_read = tcp_stream
-            .read(&mut single_byte)
-            .await
-            .expect("read CONNECT response");
-        assert!(bytes_read > 0, "proxy closed before CONNECT response");
-        connect_response_bytes.push(single_byte[0]);
-        if connect_response_bytes.ends_with(b"\r\n\r\n") {
-            break;
-        }
-    }
-    let connect_response = String::from_utf8_lossy(&connect_response_bytes);
-    assert!(
-        connect_response.starts_with("HTTP/1.1 200"),
-        "CONNECT failed: {connect_response}"
-    );
-
-    let tls_connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
-    let server_name =
-        rustls::pki_types::ServerName::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST).into());
-    let tls_stream = tls_connector
-        .connect(server_name, tcp_stream)
-        .await
-        .expect("TLS handshake through MITM proxy");
+    let tls_stream = open_mitm_tunnel(&proxy, proxy_addr, &data_dir, upstream_port).await;
 
     let io = TokioIo::new(tls_stream);
     let (mut sender, connection) = hyper::client::conn::http1::handshake(io)
@@ -1552,4 +1569,123 @@ async fn unreachable_upstream_is_reported_once() {
         message.starts_with("proxy error: upstream request failed: "),
         "{message}"
     );
+}
+
+async fn spawn_echoing_websocket_server() -> (SocketAddr, JoinHandle<()>) {
+    let (certificate, private_key) = self_signed_localhost_certificate();
+    let server_config = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate], private_key)
+        .expect("build websocket server config");
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_config));
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind websocket server");
+    let addr = listener.local_addr().expect("websocket server addr");
+
+    let task = tokio::spawn(async move {
+        while let Ok((tcp_stream, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let mut stream = acceptor.accept(tcp_stream).await.expect("accept tls");
+                let handshake = read_until_blank_line(&mut stream).await;
+                if handshake.starts_with("GET /refused ") {
+                    let refusal =
+                        b"HTTP/1.1 403 Forbidden\r\nX-Reason: no\r\nContent-Length: 0\r\n\r\n";
+                    stream.write_all(refusal).await.expect("refuse websocket");
+                    stream.flush().await.expect("flush refusal");
+                    return;
+                }
+                let accepted = b"HTTP/1.1 101 Switching Protocols\r\n\
+                    Connection: Upgrade\r\nUpgrade: websocket\r\n\
+                    Sec-WebSocket-Protocol: chat\r\n\r\nearly";
+                stream.write_all(accepted).await.expect("accept websocket");
+                stream.flush().await.expect("flush acceptance");
+                let (mut reader, mut writer) = tokio::io::split(stream);
+                let _ = tokio::io::copy(&mut reader, &mut writer).await;
+            });
+        }
+    });
+    (addr, task)
+}
+
+async fn read_until_blank_line<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> String {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.expect("read message head"));
+    }
+    String::from_utf8(head).expect("message head is text")
+}
+
+async fn check_websocket_relay(impersonation: ImpersonationConfig) {
+    let data_dir = unique_temp_dir("websocket");
+    let config = ProxyConfig {
+        listen_port: 0,
+        allow_insecure_upstream_tls: true,
+        impersonation,
+        ..ProxyConfig::default()
+    };
+    let storage = Storage::open_in_memory().expect("open storage");
+    let (proxy, proxy_addr) = start_proxy_with_config(&data_dir, config, storage).await;
+    let (upstream_addr, _upstream_task) = spawn_echoing_websocket_server().await;
+    let port = upstream_addr.port();
+    let handshake = |path: &str| {
+        format!(
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+             User-Agent: Mozilla/5.0 (X11) Chrome/154.0.0.0 Safari/537.36\r\n\
+             Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Protocol: chat\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        )
+    };
+
+    let mut refused = open_mitm_tunnel(&proxy, proxy_addr, &data_dir, port).await;
+    refused
+        .write_all(handshake("/refused").as_bytes())
+        .await
+        .expect("send handshake");
+    let refusal = read_until_blank_line(&mut refused).await.to_lowercase();
+    assert!(refusal.starts_with("http/1.1 403"), "{refusal}");
+    assert!(refusal.contains("x-reason: no"), "{refusal}");
+
+    let mut websocket = open_mitm_tunnel(&proxy, proxy_addr, &data_dir, port).await;
+    websocket
+        .write_all(handshake("/chat").as_bytes())
+        .await
+        .expect("send handshake");
+    let acceptance = read_until_blank_line(&mut websocket).await.to_lowercase();
+    assert!(acceptance.starts_with("http/1.1 101"), "{acceptance}");
+    assert!(
+        acceptance.contains("sec-websocket-protocol: chat"),
+        "{acceptance}"
+    );
+
+    websocket.write_all(b"ping").await.expect("send bytes");
+    let mut echoed = [0; 9];
+    tokio::time::timeout(Duration::from_secs(5), websocket.read_exact(&mut echoed))
+        .await
+        .expect("echo arrives in time")
+        .expect("read echo");
+    assert_eq!(&echoed, b"earlyping");
+
+    proxy.stop().await.expect("stop proxy");
+    let mut leftover = Vec::new();
+    // Closing without a TLS goodbye is an error here, and either way the tunnel has ended.
+    let _ = tokio::time::timeout(Duration::from_secs(5), websocket.read_to_end(&mut leftover))
+        .await
+        .expect("stopping the proxy ends open websockets");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn secure_websockets_are_relayed() {
+    check_websocket_relay(ImpersonationConfig::default()).await;
+}
+
+#[cfg(feature = "impersonate")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn secure_websockets_are_relayed_while_impersonating() {
+    check_websocket_relay(ImpersonationConfig {
+        enabled: true,
+        ..ImpersonationConfig::default()
+    })
+    .await;
 }

@@ -1,8 +1,10 @@
+mod connection;
 mod curl;
 mod profiles;
 mod request;
 #[cfg(test)]
 mod tests;
+mod websocket;
 mod worker;
 
 use std::io;
@@ -17,10 +19,10 @@ use tokio::sync::{mpsc, oneshot};
 use crate::error::ProxyError;
 use crate::types::{HttpHeader, ImpersonatedBrowser, ImpersonationProfile, ProxyConfig};
 
-use super::{UpstreamRequest, UpstreamResponse};
+use super::{UpstreamRequest, UpstreamResponse, WebSocketResponse};
 use curl::CurlMulti;
 pub(super) use profiles::profile_catalog;
-use profiles::{curl_target, profile_for_user_agent};
+use profiles::profile_for_user_agent;
 use request::CurlRequest;
 
 const QUEUED_TRANSFER_CAPACITY: usize = 512;
@@ -31,6 +33,7 @@ const RESPONSE_CHUNK_CAPACITY: usize = 64;
 #[derive(Clone)]
 pub(super) struct Impersonator {
     browser: ImpersonatedBrowser,
+    verifies_certificates: bool,
     worker: Arc<WorkerHandle>,
 }
 
@@ -80,15 +83,13 @@ impl Impersonator {
             ProxyError::Proxy(format!("failed to start browser impersonation: {error}"))
         })?;
         let multi = Arc::new(multi);
+        let verifies_certificates = !config.allow_insecure_upstream_tls;
         let (transfer_sender, transfer_receiver) = mpsc::channel(QUEUED_TRANSFER_CAPACITY);
-        worker::spawn(
-            multi.clone(),
-            transfer_receiver,
-            !config.allow_insecure_upstream_tls,
-        )?;
+        worker::spawn(multi.clone(), transfer_receiver, verifies_certificates)?;
 
         Ok(Some(Self {
             browser: config.impersonation.browser,
+            verifies_certificates,
             worker: Arc::new(WorkerHandle {
                 transfer_sender: Some(transfer_sender),
                 multi,
@@ -159,6 +160,16 @@ impl Impersonator {
             headers: head.headers,
             body: body_reader.into_body(),
         })
+    }
+}
+
+impl Impersonator {
+    pub(super) async fn open_websocket(
+        &self,
+        handshake: UpstreamRequest,
+        profile: ImpersonationProfile,
+    ) -> Result<WebSocketResponse, ProxyError> {
+        websocket::open(handshake, profile, self.verifies_certificates).await
     }
 }
 

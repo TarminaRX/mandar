@@ -4,7 +4,12 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
-impersonate = ["dep:curl-impersonate-sys", "dep:futures-util", "dep:webpki-root-certs"]
+impersonate = [
+    "dep:curl-impersonate-sys",
+    "dep:futures-util",
+    "dep:httparse",
+    "dep:webpki-root-certs",
+]
 
 [dependencies]
 base64 = "0.22"
@@ -17,7 +22,9 @@ globset = "0.4"
 hex = "0.4"
 http = "1"
 http-body-util = "0.1"
+httparse = { version = "1", optional = true }
 hudsucker = { version = "0.25", default-features = false, features = ["http2"] }
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "tls12", "webpki-tokio"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "http2", "tokio"] }
 moka = { version = "0.12", features = ["future"] }

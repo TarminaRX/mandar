@@ -385,6 +385,137 @@ async fn host_names_are_looked_up_by_the_system() {
     assert!(error.to_string().contains("could not resolve"), "{error}");
 }
 
+const WEBSOCKET_HEADERS: [(&str, &str); 9] = [
+    ("host", "ignored.example"),
+    ("connection", "keep-alive, Upgrade"),
+    ("user-agent", "Browser"),
+    ("upgrade", "websocket"),
+    ("sec-websocket-version", "13"),
+    ("proxy-authorization", "secret"),
+    ("cookie", "sid=1"),
+    ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+    ("sec-websocket-extensions", "permessage-deflate"),
+];
+
+async fn open_websocket(url: String) -> Result<WebSocketResponse, ProxyError> {
+    let handshake = request("GET", url, &WEBSOCKET_HEADERS, "");
+    let impersonator = impersonator(true);
+    within_timeout(impersonator.open_websocket(handshake, ImpersonationProfile::Chrome154)).await
+}
+
+/// Returns the server's end of the connection, the handshake it received and Mandar's result.
+async fn websocket_exchange(
+    server: &mut TlsServer,
+    response: &[u8],
+) -> (TlsStream<TcpStream>, String, WebSocketResponse) {
+    let url = server.url("/a/../chat?x=|");
+    let answer_handshake = async {
+        let mut connection = server.next_connection().await;
+        let handshake = read_request(&mut connection).await;
+        connection
+            .write_all(response)
+            .await
+            .expect("write response");
+        connection.flush().await.expect("flush response");
+        (connection, handshake)
+    };
+    let ((connection, handshake), response) = tokio::join!(answer_handshake, open_websocket(url));
+    (connection, handshake, response.expect("websocket response"))
+}
+
+#[tokio::test]
+async fn websocket_handshake_keeps_the_browsers_spelling_and_order() {
+    let mut server = TlsServer::start().await;
+    let (_, handshake, _) = websocket_exchange(&mut server, EMPTY_RESPONSE).await;
+
+    let expected_handshake = format!(
+        "GET /a/../chat?x=| HTTP/1.1\r\n\
+         Host: {}\r\n\
+         Connection: keep-alive, Upgrade\r\n\
+         User-Agent: Browser\r\n\
+         Upgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\n\
+         Cookie: sid=1\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Extensions: permessage-deflate\r\n\r\n",
+        server.address
+    );
+    assert_eq!(handshake, expected_handshake);
+}
+
+#[tokio::test]
+async fn websocket_carries_raw_bytes_both_ways() {
+    let mut server = TlsServer::start().await;
+    let accepted = b"HTTP/1.1 101 Switching Protocols\r\n\
+        Sec-WebSocket-Protocol: chat\r\n\r\nearly";
+    let (server_side, _, response) = websocket_exchange(&mut server, accepted).await;
+    let WebSocketResponse::Accepted {
+        headers,
+        mut connection,
+    } = response
+    else {
+        panic!("the handshake was accepted");
+    };
+    assert_eq!(headers.len(), 1);
+    assert_eq!(headers[0].value, "chat");
+
+    let mut early_bytes = [0; 5];
+    within_timeout(connection.read_exact(&mut early_bytes))
+        .await
+        .expect("read bytes sent with the handshake");
+    assert_eq!(&early_bytes, b"early");
+
+    let payload: Vec<u8> = (0..4 * 1024 * 1024_u32).map(|index| index as u8).collect();
+    let echo_server = tokio::spawn(async move {
+        let (mut reader, mut writer) = tokio::io::split(server_side);
+        tokio::io::copy(&mut reader, &mut writer).await
+    });
+    let (mut reader, mut writer) = tokio::io::split(connection);
+    let sent_payload = payload.clone();
+    let sender = tokio::spawn(async move {
+        writer.write_all(&sent_payload).await.expect("send payload");
+        writer.shutdown().await.expect("finish sending");
+    });
+    let mut echoed_payload = vec![0; payload.len()];
+    within_timeout(reader.read_exact(&mut echoed_payload))
+        .await
+        .expect("read echo");
+
+    assert!(echoed_payload == payload);
+    within_timeout(sender).await.expect("sender finished");
+    // The server only stops echoing once it has seen that Mandar finished sending.
+    let _ = within_timeout(echo_server)
+        .await
+        .expect("server saw the end");
+}
+
+#[tokio::test]
+async fn refused_websocket_reports_the_servers_answer() {
+    let mut server = TlsServer::start().await;
+    let refusal = b"HTTP/1.1 403 Forbidden\r\nX-Reason: no\r\nContent-Length: 6\r\n\r\ndenied";
+    let (_, _, response) = websocket_exchange(&mut server, refusal).await;
+
+    let WebSocketResponse::Refused(refusal) = response else {
+        panic!("the handshake was refused");
+    };
+    assert_eq!(refusal.status, 403);
+    assert_eq!(refusal.headers[0].value, "no");
+}
+
+#[tokio::test]
+async fn websocket_to_an_untrusted_server_is_refused_by_default() {
+    let server = TlsServer::start().await;
+    let handshake = request("GET", server.url("/"), &WEBSOCKET_HEADERS, "");
+
+    let result = within_timeout(
+        impersonator(false).open_websocket(handshake, ImpersonationProfile::Chrome154),
+    )
+    .await;
+
+    let error = result.err().expect("self-signed certificate");
+    assert!(error.to_string().contains("certificate"), "{error}");
+}
+
 #[test]
 fn only_https_browser_requests_are_impersonated() {
     let impersonator = impersonator(true);
@@ -408,7 +539,7 @@ fn every_profile_is_known_to_the_library() {
     CurlMulti::new().expect("initialize curl");
     for info in profile_catalog() {
         let easy = curl::CurlEasy::new().expect("easy handle");
-        easy.impersonate_without_headers(curl_target(info.profile))
+        easy.impersonate_without_headers(profiles::curl_target(info.profile))
             .unwrap_or_else(|error| panic!("{}: {error}", info.label));
     }
 }

@@ -43,13 +43,16 @@ pub struct CURLMsg {
 }
 
 pub const CURLE_OK: CURLcode = 0;
+pub const CURLE_AGAIN: CURLcode = 81;
 pub const CURLM_OK: CURLMcode = 0;
 pub const CURLMSG_DONE: c_int = 1;
 
 pub const CURL_GLOBAL_DEFAULT: c_long = 3;
 pub const CURL_BLOB_NOCOPY: c_uint = 0;
 pub const CURL_ERROR_SIZE: usize = 256;
+pub const CURL_HTTP_VERSION_1_1: c_long = 2;
 pub const CURL_HTTP_VERSION_2TLS: c_long = 4;
+pub const CURLINFO_ACTIVESOCKET: CURLINFO = 0x0050_0000 + 44;
 pub const CURL_WRITEFUNC_PAUSE: usize = 0x1000_0001;
 pub const CURL_WRITEFUNC_ERROR: usize = 0xFFFF_FFFF;
 pub const CURLPAUSE_CONT: c_int = 0;
@@ -83,6 +86,7 @@ pub const CURLOPT_HTTP_VERSION: CURLoption = LONG + 84;
 pub const CURLOPT_NOSIGNAL: CURLoption = LONG + 99;
 pub const CURLOPT_ACCEPT_ENCODING: CURLoption = OBJECT_POINT + 102;
 pub const CURLOPT_POSTFIELDSIZE_LARGE: CURLoption = OFF_T + 120;
+pub const CURLOPT_CONNECT_ONLY: CURLoption = LONG + 141;
 pub const CURLOPT_HTTP_CONTENT_DECODING: CURLoption = LONG + 158;
 pub const CURLOPT_RESOLVE: CURLoption = OBJECT_POINT + 203;
 pub const CURLOPT_PATH_AS_IS: CURLoption = LONG + 234;
@@ -96,6 +100,20 @@ extern "C" {
     pub fn curl_easy_init() -> *mut CURL;
     pub fn curl_easy_cleanup(easy: *mut CURL);
     pub fn curl_easy_setopt(easy: *mut CURL, option: CURLoption, ...) -> CURLcode;
+    pub fn curl_easy_perform(easy: *mut CURL) -> CURLcode;
+    pub fn curl_easy_getinfo(easy: *mut CURL, info: CURLINFO, ...) -> CURLcode;
+    pub fn curl_easy_send(
+        easy: *mut CURL,
+        data: *const c_void,
+        length: usize,
+        sent: *mut usize,
+    ) -> CURLcode;
+    pub fn curl_easy_recv(
+        easy: *mut CURL,
+        buffer: *mut c_void,
+        length: usize,
+        received: *mut usize,
+    ) -> CURLcode;
     pub fn curl_easy_pause(easy: *mut CURL, bitmask: c_int) -> CURLcode;
     pub fn curl_easy_strerror(code: CURLcode) -> *const c_char;
     pub fn curl_easy_impersonate(

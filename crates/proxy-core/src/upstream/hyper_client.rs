@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use http::header;
 use http::uri::Uri;
-use http::{Method, Request, Version};
+use http::{Method, Request, StatusCode, Version};
 use hudsucker::Body;
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::legacy::Client;
-use hyper_util::rt::TokioExecutor;
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -18,7 +18,10 @@ use rustls::{
 use crate::ca::ring_crypto_provider;
 use crate::error::ProxyError;
 
-use super::{forwarded_headers, headers_from_http, UpstreamRequest, UpstreamResponse};
+use super::{
+    forwarded_headers, headers_from_http, websocket_headers, UpstreamRequest, UpstreamResponse,
+    WebSocketResponse,
+};
 
 pub(super) type HyperClient = Client<HttpsConnector<HttpConnector>, Body>;
 
@@ -42,6 +45,29 @@ pub(super) async fn send_with_hyper(
 pub(crate) fn build_upstream_https_connector(
     allow_insecure_upstream_tls: bool,
 ) -> Result<HttpsConnector<HttpConnector>, ProxyError> {
+    Ok(HttpsConnectorBuilder::new()
+        .with_tls_config(build_upstream_tls_config(allow_insecure_upstream_tls)?)
+        .https_or_http()
+        .enable_http1()
+        .enable_http2()
+        .build())
+}
+
+// A WebSocket upgrade only exists in HTTP/1.1, so this client must never negotiate HTTP/2.
+pub(super) fn build_websocket_client(
+    allow_insecure_upstream_tls: bool,
+) -> Result<HyperClient, ProxyError> {
+    let connector = HttpsConnectorBuilder::new()
+        .with_tls_config(build_upstream_tls_config(allow_insecure_upstream_tls)?)
+        .https_or_http()
+        .enable_http1()
+        .build();
+    Ok(build_hyper_client(connector))
+}
+
+fn build_upstream_tls_config(
+    allow_insecure_upstream_tls: bool,
+) -> Result<ClientConfig, ProxyError> {
     let provider = Arc::new(ring_crypto_provider());
     let tls_builder = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
@@ -49,31 +75,19 @@ pub(crate) fn build_upstream_https_connector(
             ProxyError::Proxy(format!("failed to configure upstream TLS client: {error}"))
         })?;
 
-    let client_config = if allow_insecure_upstream_tls {
+    if allow_insecure_upstream_tls {
         let verifier = Arc::new(InsecureServerCertVerifier { provider });
-        tls_builder
+        return Ok(tls_builder
             .dangerous()
             .with_custom_certificate_verifier(verifier)
-            .with_no_client_auth()
-    } else {
-        let mut root_store = RootCertStore::empty();
-        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        tls_builder
-            .with_root_certificates(root_store)
-            .with_no_client_auth()
-    };
+            .with_no_client_auth());
+    }
 
-    let mut http_connector = HttpConnector::new();
-    http_connector.enforce_http(false);
-
-    let https_connector = HttpsConnectorBuilder::new()
-        .with_tls_config(client_config)
-        .https_or_http()
-        .enable_http1()
-        .enable_http2()
-        .wrap_connector(http_connector);
-
-    Ok(https_connector)
+    let mut root_store = RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    Ok(tls_builder
+        .with_root_certificates(root_store)
+        .with_no_client_auth())
 }
 
 pub(super) fn build_hyper_client(connector: HttpsConnector<HttpConnector>) -> HyperClient {
@@ -136,6 +150,48 @@ impl ServerCertVerifier for InsecureServerCertVerifier {
     }
 }
 
+pub(super) async fn open_websocket_with_hyper(
+    client: &HyperClient,
+    handshake: UpstreamRequest,
+) -> Result<WebSocketResponse, ProxyError> {
+    let uri = parse_upstream_uri(&handshake.url)?;
+    let mut builder = Request::builder().method(Method::GET).uri(uri);
+    for (header_name, header_value) in websocket_headers(&handshake.headers) {
+        builder = builder.header(header_name, header_value);
+    }
+    let request = builder.body(Body::empty()).map_err(|error| {
+        ProxyError::Proxy(format!("failed to build WebSocket handshake: {error}"))
+    })?;
+
+    let mut response = client
+        .request(request)
+        .await
+        .map_err(|error| ProxyError::Proxy(format!("upstream request failed: {error}")))?;
+    let status = response.status().as_u16();
+    let headers = headers_from_http(response.headers());
+
+    if response.status() != StatusCode::SWITCHING_PROTOCOLS {
+        return Ok(WebSocketResponse::Refused(UpstreamResponse {
+            status,
+            headers,
+            body: Body::from(response.into_body()),
+        }));
+    }
+
+    let connection = hyper::upgrade::on(&mut response)
+        .await
+        .map_err(|error| ProxyError::Proxy(format!("WebSocket upgrade failed: {error}")))?;
+    Ok(WebSocketResponse::Accepted {
+        headers,
+        connection: Box::new(TokioIo::new(connection)),
+    })
+}
+
+fn parse_upstream_uri(url: &str) -> Result<Uri, ProxyError> {
+    url.parse()
+        .map_err(|error| ProxyError::Proxy(format!("invalid upstream URL '{url}': {error}")))
+}
+
 fn build_upstream_request(upstream_request: UpstreamRequest) -> Result<Request<Body>, ProxyError> {
     let UpstreamRequest {
         method,
@@ -143,9 +199,7 @@ fn build_upstream_request(upstream_request: UpstreamRequest) -> Result<Request<B
         headers,
         body,
     } = upstream_request;
-    let uri: Uri = url
-        .parse()
-        .map_err(|error| ProxyError::Proxy(format!("invalid upstream URL '{url}': {error}")))?;
+    let uri = parse_upstream_uri(&url)?;
     let method = Method::from_bytes(method.as_bytes()).map_err(|error| {
         ProxyError::Proxy(format!("invalid upstream method '{method}': {error}"))
     })?;

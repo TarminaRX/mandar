@@ -1,6 +1,10 @@
 //! Owning wrappers around the raw curl handles. All `unsafe` curl calls live here.
 
 use std::ffi::{c_char, c_int, c_long, c_void, CStr, CString};
+use std::io;
+use std::mem::ManuallyDrop;
+use std::net::{Shutdown, TcpStream};
+use std::os::fd::{FromRawFd, RawFd};
 use std::ptr::{self, NonNull};
 use std::sync::OnceLock;
 
@@ -113,6 +117,10 @@ pub(super) struct CurlEasy {
     handle: NonNull<sys::CURL>,
 }
 
+// SAFETY: curl lets a handle move between threads as long as only one uses it at a time, which
+// ownership guarantees. `CURLOPT_NOSIGNAL` is always set.
+unsafe impl Send for CurlEasy {}
+
 impl CurlEasy {
     pub(super) fn new() -> Result<Self, String> {
         let handle = NonNull::new(unsafe { sys::curl_easy_init() })
@@ -215,6 +223,56 @@ impl CurlEasy {
         })
     }
 
+    /// Blocks until the transfer ends, or until connected with `CURLOPT_CONNECT_ONLY`.
+    pub(super) fn perform(&self) -> Result<(), sys::CURLcode> {
+        match unsafe { sys::curl_easy_perform(self.handle.as_ptr()) } {
+            sys::CURLE_OK => Ok(()),
+            code => Err(code),
+        }
+    }
+
+    pub(super) fn active_socket(&self) -> Result<RawFd, String> {
+        let mut socket: RawFd = -1;
+        check_easy(unsafe {
+            sys::curl_easy_getinfo(
+                self.handle.as_ptr(),
+                sys::CURLINFO_ACTIVESOCKET,
+                &mut socket,
+            )
+        })?;
+        if socket < 0 {
+            return Err("the connection has already closed".to_owned());
+        }
+        Ok(socket)
+    }
+
+    /// Zero bytes means the server closed the connection.
+    pub(super) fn receive(&self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut received = 0;
+        check_io(unsafe {
+            sys::curl_easy_recv(
+                self.handle.as_ptr(),
+                buffer.as_mut_ptr().cast::<c_void>(),
+                buffer.len(),
+                &mut received,
+            )
+        })?;
+        Ok(received)
+    }
+
+    pub(super) fn send(&self, bytes: &[u8]) -> io::Result<usize> {
+        let mut sent = 0;
+        check_io(unsafe {
+            sys::curl_easy_send(
+                self.handle.as_ptr(),
+                bytes.as_ptr().cast::<c_void>(),
+                bytes.len(),
+                &mut sent,
+            )
+        })?;
+        Ok(sent)
+    }
+
     pub(super) fn resume(&self) -> Result<(), String> {
         check_easy(unsafe { sys::curl_easy_pause(self.handle.as_ptr(), sys::CURLPAUSE_CONT) })
     }
@@ -229,6 +287,9 @@ impl Drop for CurlEasy {
 pub(super) struct CurlList {
     head: *mut sys::curl_slist,
 }
+
+// SAFETY: the list is plain memory with a single owner.
+unsafe impl Send for CurlList {}
 
 impl CurlList {
     pub(super) fn from_lines(lines: &[CString]) -> Result<Self, String> {
@@ -258,6 +319,10 @@ pub(super) type ErrorBuffer = [u8; sys::CURL_ERROR_SIZE];
 pub(super) struct SharedWithCurl<T> {
     pointer: NonNull<T>,
 }
+
+// SAFETY: it owns its value the way a `Box` does, and curl only follows the pointer while the
+// owner is calling it.
+unsafe impl<T: Send> Send for SharedWithCurl<T> {}
 
 impl<T> SharedWithCurl<T> {
     pub(super) fn new(value: T) -> Self {
@@ -301,6 +366,20 @@ fn check_easy(code: sys::CURLcode) -> Result<(), String> {
         return Ok(());
     }
     Err(easy_error_text(code))
+}
+
+fn check_io(code: sys::CURLcode) -> io::Result<()> {
+    match code {
+        sys::CURLE_OK => Ok(()),
+        sys::CURLE_AGAIN => Err(io::ErrorKind::WouldBlock.into()),
+        _ => Err(io::Error::other(easy_error_text(code))),
+    }
+}
+
+/// Tells the server no more data is coming. curl keeps owning the socket and closes it later.
+pub(super) fn finish_sending(socket: RawFd) -> io::Result<()> {
+    let borrowed_stream = ManuallyDrop::new(unsafe { TcpStream::from_raw_fd(socket) });
+    borrowed_stream.shutdown(Shutdown::Write)
 }
 
 fn easy_error_text(code: sys::CURLcode) -> String {

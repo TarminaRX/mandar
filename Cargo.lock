@@ -2592,6 +2592,7 @@ dependencies = [
  "hex",
  "http",
  "http-body-util",
+ "httparse",
  "hudsucker",
  "hyper",
  "hyper-rustls",
