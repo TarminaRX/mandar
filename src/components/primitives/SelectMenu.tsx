@@ -8,7 +8,9 @@ import {
   type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
-import { MenuLens } from "../glass/MenuLens";
+import { isTauriRuntime } from "../../ipc/client";
+import { showNativeMenu } from "../../ipc/nativeMenu";
+import { useLiquidGlass } from "../glass/LiquidGlassContext";
 import { classNames } from "./classNames";
 import { Icon } from "./Icon";
 import { useAnchoredPosition } from "./useAnchoredPosition";
@@ -60,6 +62,8 @@ function resolveSelectedIndex<T extends string>(
   return -1;
 }
 
+const NATIVE_MENU_GAP_PX = 4;
+
 export function SelectMenu<T extends string>({
   options,
   value,
@@ -72,6 +76,12 @@ export function SelectMenu<T extends string>({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [panelWidth, setPanelWidth] = useState(0);
+
+  const [nativeMenuFailed, setNativeMenuFailed] = useState(false);
+  const usesNativeMenu = useLiquidGlass() && isTauriRuntime() && !nativeMenuFailed;
+
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -121,11 +131,39 @@ export function SelectMenu<T extends string>({
     }
   }
 
+  async function openNativeMenu(triggerRect: DOMRect): Promise<void> {
+    const result = await showNativeMenu({
+      x: triggerRect.left,
+      y: triggerRect.bottom + NATIVE_MENU_GAP_PX,
+      entries: options.map((option) => ({
+        kind: "choice",
+        id: option.value,
+        label: option.label,
+        disabled: option.disabled === true,
+        checked: option.value === value,
+      })),
+      onSelect: (optionId) => {
+        const selected = options.find((option) => option.value === optionId);
+        if (selected !== undefined) {
+          onChangeRef.current(selected.value);
+        }
+      },
+    });
+    if (result.ok) {
+      closeMenu(true);
+    } else {
+      setNativeMenuFailed(true);
+    }
+  }
+
   function openMenu(): void {
     const triggerElement = triggerRef.current;
     if (triggerElement !== null) {
       const triggerRect = triggerElement.getBoundingClientRect();
       setPanelWidth(Math.max(triggerRect.width, 160));
+      if (usesNativeMenu) {
+        void openNativeMenu(triggerRect);
+      }
     }
     setOpen(true);
   }
@@ -228,7 +266,7 @@ export function SelectMenu<T extends string>({
         </span>
       </button>
 
-      {open
+      {open && !usesNativeMenu
         ? createPortal(
             <div
               ref={menuRef}
@@ -270,16 +308,6 @@ export function SelectMenu<T extends string>({
                   </button>
                 );
               })}
-              <MenuLens activeItemId={activeOptionId}>
-                {options.map((option, optionIndex) => (
-                  <span key={option.value} className="menu-panel__item">
-                    <span className="menu-panel__leading">
-                      {optionIndex === selectedIndex ? <Icon name="check" /> : null}
-                    </span>
-                    <span className="menu-panel__label">{option.label}</span>
-                  </span>
-                ))}
-              </MenuLens>
             </div>,
             document.body,
           )

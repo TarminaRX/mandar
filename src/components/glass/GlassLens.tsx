@@ -1,4 +1,4 @@
-import { useId, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { useId, type ReactElement, type ReactNode } from "react";
 import { classNames } from "../primitives/classNames";
 import { getLensMapUrl } from "./lensMap";
 import "./GlassLens.css";
@@ -12,7 +12,6 @@ export interface GlassLensProps {
   /** How far red and blue drift apart at the rim. Use 0 over solid colors, where the split shows as specks. */
   readonly dispersion: number;
   readonly className?: string;
-  readonly style?: CSSProperties;
   readonly children: ReactNode;
 }
 
@@ -37,7 +36,6 @@ export function GlassLens({
   refraction,
   dispersion,
   className,
-  style,
   children,
 }: GlassLensProps): ReactElement {
   const instanceId = useId().replace(/\W/g, "");
@@ -46,7 +44,7 @@ export function GlassLens({
   const lensMapUrl = getLensMapUrl({ width, height, radius, depth });
 
   return (
-    <span className={classNames("glass-lens", className)} style={style} aria-hidden="true">
+    <span className={classNames("glass-lens", className)} aria-hidden="true">
       {lensMapUrl !== null ? (
         <svg className="glass-lens__filter" width="0" height="0">
           <filter

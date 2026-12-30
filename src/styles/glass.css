@@ -10,19 +10,13 @@
   initial-value: 0;
 }
 
-@property --menu-lens-top {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-
 :root {
   --lens-bg: rgba(255, 255, 255, 0.62);
   --lens-rim:
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.9), inset 0 1px 1px rgba(255, 255, 255, 0.9),
     inset 0 -1px 2px rgba(0, 0, 0, 0.1);
   --lens-shadow: 0 1px 5px rgba(0, 0, 0, 0.16);
-  --frost-tint: 46%;
+  --frost-bg: rgba(255, 255, 255, 0.6);
   --canvas-tint: 80%;
   --sidebar-tint: 44%;
   --glass-label-secondary: rgba(0, 0, 0, 0.64);
@@ -32,20 +26,22 @@
 :root[data-theme="dark"] {
   --lens-bg: rgba(255, 255, 255, 0.13);
   --lens-rim:
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.34),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.1);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
   --lens-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
   --glass-label-secondary: rgba(255, 255, 255, 0.68);
+  --frost-bg: rgba(74, 73, 72, 0.62);
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
     --lens-bg: rgba(255, 255, 255, 0.13);
     --lens-rim:
-      inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.34),
-      inset 0 -1px 1px rgba(255, 255, 255, 0.1);
+      inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.05);
     --lens-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
     --glass-label-secondary: rgba(255, 255, 255, 0.68);
+    --frost-bg: rgba(74, 73, 72, 0.62);
   }
 }
 
@@ -70,18 +66,10 @@
 
 :root[data-glass="on"] .popover,
 :root[data-glass="on"] .menu-panel {
-  background: color-mix(in srgb, var(--material-popover-bg) var(--frost-tint), transparent);
-  -webkit-backdrop-filter: blur(26px) saturate(1.9);
-  backdrop-filter: blur(26px) saturate(1.9);
+  background: var(--frost-bg);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
   box-shadow: var(--lens-rim), var(--shadow-popover);
-}
-
-:root[data-glass="on"] .menu-panel__item.is-active:not(:disabled) {
-  background: transparent;
-}
-
-:root[data-glass="on"] .select-menu--filled .select-menu__trigger:not(:focus-visible) {
-  box-shadow: var(--lens-rim), var(--lens-shadow);
 }
 
 /* The see-through header cannot hide rows scrolling under it, so the rows are cut off at its edge. */

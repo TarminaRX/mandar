@@ -10,7 +10,9 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { MenuLens } from "../glass/MenuLens";
+import { isTauriRuntime } from "../../ipc/client";
+import { showNativeMenu, type NativeMenuEntry } from "../../ipc/nativeMenu";
+import { useLiquidGlass } from "../glass/LiquidGlassContext";
 import { classNames } from "./classNames";
 import { WINDOW_EDGE_INSET_PX } from "./useAnchoredPosition";
 import { useDismiss } from "./useDismiss";
@@ -77,7 +79,70 @@ function findNextEnabledItemIndex(
   return -1;
 }
 
-export function ContextMenu({
+function toNativeMenuEntry(item: ContextMenuItem): NativeMenuEntry {
+  if (item.kind === "separator") {
+    return { kind: "separator" };
+  }
+  return { kind: "action", id: item.id, label: item.label, disabled: item.disabled === true };
+}
+
+export function ContextMenu(props: ContextMenuProps): ReactElement | null {
+  const [nativeMenuFailed, setNativeMenuFailed] = useState(false);
+  const usesNativeMenu = useLiquidGlass() && isTauriRuntime() && !nativeMenuFailed;
+
+  if (usesNativeMenu) {
+    return <NativeContextMenu {...props} onFailure={() => setNativeMenuFailed(true)} />;
+  }
+  return <WebContextMenu {...props} />;
+}
+
+interface NativeContextMenuProps extends ContextMenuProps {
+  readonly onFailure: () => void;
+}
+
+function NativeContextMenu({
+  open,
+  x,
+  y,
+  items,
+  onSelect,
+  onClose,
+  onFailure,
+}: NativeContextMenuProps): null {
+  const latestRef = useRef({ items, onSelect, onClose, onFailure });
+  latestRef.current = { items, onSelect, onClose, onFailure };
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    // Waiting one tick keeps React's development double-run from opening two menus.
+    const openTimer = window.setTimeout(() => {
+      // The click can arrive after onClose clears the parent's state, so keep the handler from now.
+      const opened = latestRef.current;
+      void showNativeMenu({
+        x,
+        y,
+        entries: opened.items.map(toNativeMenuEntry),
+        onSelect: opened.onSelect,
+      }).then((result) => {
+        if (result.ok) {
+          latestRef.current.onClose();
+        } else {
+          latestRef.current.onFailure();
+        }
+      });
+    }, 0);
+    return () => {
+      window.clearTimeout(openTimer);
+    };
+  }, [open, x, y]);
+
+  return null;
+}
+
+function WebContextMenu({
   open,
   x,
   y,
@@ -228,17 +293,6 @@ export function ContextMenu({
           </button>
         );
       })}
-      <MenuLens activeItemId={activeItemId}>
-        {items.map((item) =>
-          item.kind === "separator" ? (
-            <span key={item.id} className="menu-panel__separator" />
-          ) : (
-            <span key={item.id} className="menu-panel__item menu-panel__item--flush">
-              <span className="menu-panel__label">{item.label}</span>
-            </span>
-          ),
-        )}
-      </MenuLens>
     </div>,
     document.body,
   );
