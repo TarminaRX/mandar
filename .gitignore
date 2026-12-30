@@ -22,3 +22,8 @@ node_modules/
 
 # Local design references (large binaries)
 design-appl/
+
+# Rust / frontend build artifacts
+/target/
+/dist/
+*.brp

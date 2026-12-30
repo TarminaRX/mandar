@@ -1,0 +1,26 @@
+.search-field {
+  padding: 0 7px 0 10px;
+  border-radius: var(--radius-capsule);
+}
+
+.search-field__input::-webkit-search-cancel-button,
+.search-field__input::-webkit-search-decoration {
+  display: none;
+  appearance: none;
+}
+
+.search-field__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-capsule);
+  background: var(--fill-secondary);
+  color: var(--label-primary);
+}
+
+.search-field__clear:focus-visible {
+  box-shadow: var(--focus-ring);
+}

@@ -1,0 +1,335 @@
+use std::path::Path;
+
+use proxy_core::{
+    CaExportFormat, CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery, FlowSummary,
+    InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept, ProxyConfig, ProxyStatus,
+    RewriteRule, RuleId, RuleTestInput, RuleTestResult,
+};
+use tauri::ipc::Channel;
+use tauri::State;
+use tokio::sync::broadcast::error::RecvError;
+
+use crate::error::IpcError;
+use crate::AppState;
+
+#[tauri::command]
+pub async fn start_proxy(state: State<'_, AppState>) -> Result<ProxyStatus, IpcError> {
+    state.proxy_service.start().await.map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn stop_proxy(state: State<'_, AppState>) -> Result<ProxyStatus, IpcError> {
+    state.proxy_service.stop().await.map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus, IpcError> {
+    Ok(state.proxy_service.status())
+}
+
+#[tauri::command]
+pub fn get_proxy_config(state: State<'_, AppState>) -> Result<ProxyConfig, IpcError> {
+    Ok(state.proxy_service.config())
+}
+
+#[tauri::command]
+pub async fn update_proxy_config(
+    state: State<'_, AppState>,
+    config: ProxyConfig,
+) -> Result<ProxyConfig, IpcError> {
+    state
+        .proxy_service
+        .update_config(config)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub fn get_ca_info(state: State<'_, AppState>) -> Result<CaInfo, IpcError> {
+    Ok(state.proxy_service.ca_info())
+}
+
+#[tauri::command]
+pub async fn export_ca_cert(
+    state: State<'_, AppState>,
+    format: CaExportFormat,
+    destination_path: String,
+) -> Result<String, IpcError> {
+    state
+        .proxy_service
+        .export_ca_cert(Path::new(&destination_path), format)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn regenerate_ca_cert(state: State<'_, AppState>) -> Result<CaInfo, IpcError> {
+    state
+        .proxy_service
+        .regenerate_ca()
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn set_intercept_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .set_intercept_enabled(enabled)
+        .await
+        .map(|_| ())
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub fn list_pending_intercepts(
+    state: State<'_, AppState>,
+) -> Result<Vec<PendingIntercept>, IpcError> {
+    Ok(state.proxy_service.list_pending_intercepts())
+}
+
+#[tauri::command]
+pub fn resolve_intercept(
+    state: State<'_, AppState>,
+    flow_id: FlowId,
+    decision: InterceptDecision,
+) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .resolve_intercept(flow_id, decision)
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn query_flows(
+    state: State<'_, AppState>,
+    query: FlowQuery,
+) -> Result<Vec<FlowSummary>, IpcError> {
+    state
+        .proxy_service
+        .query_flows(query)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn get_flow_detail(
+    state: State<'_, AppState>,
+    flow_id: FlowId,
+) -> Result<FlowDetail, IpcError> {
+    let detail = state
+        .proxy_service
+        .get_flow_detail(flow_id)
+        .await
+        .map_err(IpcError::from)?;
+
+    match detail {
+        Some(detail) => Ok(detail),
+        None => Err(IpcError::not_found(format!("flow {flow_id} not found"))),
+    }
+}
+
+#[tauri::command]
+pub async fn delete_flow(state: State<'_, AppState>, flow_id: FlowId) -> Result<bool, IpcError> {
+    state
+        .proxy_service
+        .delete_flow(flow_id)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn clear_history(state: State<'_, AppState>) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .clear_history()
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn export_session(state: State<'_, AppState>, path: String) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .export_session(Path::new(&path))
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn import_session(state: State<'_, AppState>, path: String) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .import_session(Path::new(&path))
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn list_intercept_rules(
+    state: State<'_, AppState>,
+) -> Result<Vec<InterceptRule>, IpcError> {
+    state
+        .proxy_service
+        .list_intercept_rules()
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn save_intercept_rule(
+    state: State<'_, AppState>,
+    rule: InterceptRule,
+) -> Result<InterceptRule, IpcError> {
+    let saved_rule = rule.clone();
+    state
+        .proxy_service
+        .save_intercept_rule(rule)
+        .await
+        .map_err(IpcError::from)?;
+
+    Ok(saved_rule)
+}
+
+#[tauri::command]
+pub async fn delete_intercept_rule(
+    state: State<'_, AppState>,
+    rule_id: RuleId,
+) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .delete_intercept_rule(rule_id)
+        .await
+        .map(|_| ())
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn reorder_intercept_rules(
+    state: State<'_, AppState>,
+    ordered_rule_ids: Vec<RuleId>,
+) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .reorder_intercept_rules(ordered_rule_ids)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn list_rewrite_rules(state: State<'_, AppState>) -> Result<Vec<RewriteRule>, IpcError> {
+    state
+        .proxy_service
+        .list_rewrite_rules()
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn save_rewrite_rule(
+    state: State<'_, AppState>,
+    rule: RewriteRule,
+) -> Result<RewriteRule, IpcError> {
+    let saved_rule = rule.clone();
+    state
+        .proxy_service
+        .save_rewrite_rule(rule)
+        .await
+        .map_err(IpcError::from)?;
+
+    Ok(saved_rule)
+}
+
+#[tauri::command]
+pub async fn delete_rewrite_rule(
+    state: State<'_, AppState>,
+    rule_id: RuleId,
+) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .delete_rewrite_rule(rule_id)
+        .await
+        .map(|_| ())
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn reorder_rewrite_rules(
+    state: State<'_, AppState>,
+    ordered_rule_ids: Vec<RuleId>,
+) -> Result<(), IpcError> {
+    state
+        .proxy_service
+        .reorder_rewrite_rules(ordered_rule_ids)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn test_rule_match(
+    state: State<'_, AppState>,
+    input: RuleTestInput,
+) -> Result<RuleTestResult, IpcError> {
+    state
+        .proxy_service
+        .test_rule_match(input)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub fn subscribe_flows(
+    state: State<'_, AppState>,
+    channel: Channel<FlowBatchEvent>,
+) -> Result<(), IpcError> {
+    let mut receiver = state.proxy_service.subscribe_flows();
+
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match receiver.recv().await {
+                Ok(event) => {
+                    if let Err(error) = channel.send(event) {
+                        tracing::debug!(error = %error, "flow subscriber channel closed");
+                        break;
+                    }
+                }
+                Err(RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "flow event subscriber lagged");
+                }
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn subscribe_intercepts(
+    state: State<'_, AppState>,
+    channel: Channel<InterceptEvent>,
+) -> Result<(), IpcError> {
+    let mut receiver = state.proxy_service.subscribe_intercepts();
+
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match receiver.recv().await {
+                Ok(event) => {
+                    if let Err(error) = channel.send(event) {
+                        tracing::debug!(error = %error, "intercept subscriber channel closed");
+                        break;
+                    }
+                }
+                Err(RecvError::Lagged(skipped)) => {
+                    tracing::warn!(skipped, "intercept event subscriber lagged");
+                }
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
+
+    Ok(())
+}

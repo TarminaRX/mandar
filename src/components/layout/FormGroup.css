@@ -1,0 +1,102 @@
+.form-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.form-section__title {
+  margin: 0;
+  padding: 0 10px 8px;
+  font-size: var(--text-body);
+  font-weight: var(--weight-emphasis);
+  line-height: var(--leading-body);
+}
+
+.form-section__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-group);
+  background: var(--bg-secondary);
+}
+
+.form-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  padding: 8px 10px;
+}
+
+.form-row + .form-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: 1px;
+  background: var(--separator);
+}
+
+.form-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.form-row__description {
+  color: var(--label-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.form-row__control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1 1 0;
+  gap: 8px;
+  min-width: 0;
+}
+
+.form-row__value {
+  color: var(--label-secondary);
+  text-align: right;
+  user-select: text;
+}
+
+.form-row__control > .text-field {
+  max-width: 280px;
+  margin-right: -10px;
+}
+
+.form-row__control > .text-field:not(:hover):not(:focus-within) {
+  background: transparent;
+}
+
+.form-row__control > .text-field .text-field__input {
+  text-align: right;
+}
+
+.form-message {
+  flex: 1 1 auto;
+  margin: 0;
+  padding-left: 10px;
+  color: var(--label-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.form-message--error {
+  color: var(--accent-red);
+}

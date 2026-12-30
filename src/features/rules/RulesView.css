@@ -1,0 +1,42 @@
+.rules-view,
+.rules-view__split-host {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rules-view__right,
+.rules-view__editor-area,
+.rules-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rules-list__sections {
+  margin: 8px 10px 8px;
+}
+
+.rules-list__select {
+  align-self: stretch;
+  justify-content: center;
+}
+
+.rules-list__select:focus-visible {
+  border-radius: var(--radius-control);
+  box-shadow: var(--focus-ring);
+}
+
+.source-list__row.is-dragging {
+  opacity: 0.5;
+}
+
+.source-list__row.is-drag-over {
+  background: var(--accent-blue-tint);
+}

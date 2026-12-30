@@ -1,0 +1,335 @@
+import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { Button } from "../../components/primitives/Button";
+import type { ContextMenuItem } from "../../components/primitives/ContextMenu";
+import { MenuButton } from "../../components/primitives/MenuButton";
+import { Popover } from "../../components/primitives/Popover";
+import { SearchField } from "../../components/primitives/SearchField";
+import {
+  SelectMenu,
+  type SelectMenuOption,
+} from "../../components/primitives/SelectMenu";
+import { TextField } from "../../components/primitives/TextField";
+import type { FlowQuery, StatusClass } from "../../domain/types";
+import { clearHistory, exportSession, importSession } from "../../ipc/flows";
+import "./HistoryToolbarActions.css";
+
+type MethodFilter = "all" | "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS" | "HEAD";
+
+type StatusFilter = "all" | StatusClass;
+
+type SessionPopoverMode = "export" | "import";
+
+const METHOD_OPTIONS: readonly SelectMenuOption<MethodFilter>[] = [
+  { value: "all", label: "All Methods" },
+  { value: "GET", label: "GET" },
+  { value: "POST", label: "POST" },
+  { value: "PUT", label: "PUT" },
+  { value: "PATCH", label: "PATCH" },
+  { value: "DELETE", label: "DELETE" },
+  { value: "OPTIONS", label: "OPTIONS" },
+  { value: "HEAD", label: "HEAD" },
+];
+
+const STATUS_OPTIONS: readonly SelectMenuOption<StatusFilter>[] = [
+  { value: "all", label: "All Statuses" },
+  { value: "2xx", label: "2xx" },
+  { value: "3xx", label: "3xx" },
+  { value: "4xx", label: "4xx" },
+  { value: "5xx", label: "5xx" },
+];
+
+function normalizeMethodFilter(method: string | null): MethodFilter {
+  if (method === null) {
+    return "all";
+  }
+
+  switch (method.toUpperCase()) {
+    case "GET":
+      return "GET";
+    case "POST":
+      return "POST";
+    case "PUT":
+      return "PUT";
+    case "PATCH":
+      return "PATCH";
+    case "DELETE":
+      return "DELETE";
+    case "OPTIONS":
+      return "OPTIONS";
+    case "HEAD":
+      return "HEAD";
+    default:
+      return "all";
+  }
+}
+
+interface SessionPathPopoverProps {
+  readonly mode: SessionPopoverMode;
+  readonly open: boolean;
+  readonly anchorRef: RefObject<HTMLDivElement | null>;
+  readonly busy: boolean;
+  readonly path: string;
+  readonly error: string | null;
+  readonly onPathChange: (path: string) => void;
+  readonly onClose: () => void;
+  readonly onSubmit: () => void;
+}
+
+function SessionPathPopover({
+  mode,
+  open,
+  anchorRef,
+  busy,
+  path,
+  error,
+  onPathChange,
+  onClose,
+  onSubmit,
+}: SessionPathPopoverProps): ReactElement {
+  const isExport = mode === "export";
+  const title = isExport ? "Export Session" : "Import Session";
+  const confirmLabel = isExport ? "Export" : "Import";
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          onClose();
+        }
+      }}
+      anchorRef={anchorRef}
+      align="end"
+      width={320}
+      ariaLabel={title}
+    >
+      <form
+        className="popover__form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <span className="popover__title">{title}</span>
+        <TextField
+          value={path}
+          disabled={busy}
+          placeholder={isExport ? "brpsuite-session.brp" : "/path/to/session.brp"}
+          aria-label="Session file path"
+          mono
+          onChange={(event) => onPathChange(event.currentTarget.value)}
+        />
+        {error !== null ? (
+          <p className="popover__message popover__message--error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="popover__actions">
+          <Button type="button" variant="bordered" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="prominent"
+           
+            disabled={busy || path.trim().length === 0}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </form>
+    </Popover>
+  );
+}
+
+export interface HistoryToolbarActionsProps {
+  readonly flowCount: number;
+  readonly query: FlowQuery;
+  readonly onQueryChange: (query: FlowQuery) => void;
+  readonly onRefreshFlows: () => void;
+  readonly onFlowsCleared: () => void;
+  readonly onError: (message: string) => void;
+  readonly searchFocusSignal: number;
+  readonly onSearchFocusHandled: () => void;
+}
+
+export function HistoryToolbarActions({
+  flowCount,
+  query,
+  onQueryChange,
+  onRefreshFlows,
+  onFlowsCleared,
+  onError,
+  searchFocusSignal,
+  onSearchFocusHandled,
+}: HistoryToolbarActionsProps): ReactElement {
+  const [sessionMode, setSessionMode] = useState<SessionPopoverMode | null>(null);
+  const [sessionPath, setSessionPath] = useState("");
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+
+  const searchWrapperRef = useRef<HTMLDivElement | null>(null);
+  const sessionAnchorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (searchFocusSignal === 0) {
+      return;
+    }
+
+    const inputElement = searchWrapperRef.current?.querySelector("input");
+    if (inputElement !== null && inputElement !== undefined) {
+      inputElement.focus();
+      inputElement.select();
+    }
+    onSearchFocusHandled();
+  }, [searchFocusSignal, onSearchFocusHandled]);
+
+  function updateQuery(patch: Partial<FlowQuery>): void {
+    onQueryChange({
+      ...query,
+      ...patch,
+      offset: 0,
+    });
+  }
+
+  function handleMethodChange(value: MethodFilter): void {
+    updateQuery({ method: value === "all" ? null : value });
+  }
+
+  function handleStatusChange(value: StatusFilter): void {
+    updateQuery({ statusClass: value === "all" ? null : value });
+  }
+
+  function handleSearchChange(value: string): void {
+    updateQuery({ search: value.length === 0 ? null : value });
+  }
+
+  function openSessionPopover(mode: SessionPopoverMode): void {
+    setSessionPath(mode === "export" ? "brpsuite-session.brp" : "");
+    setSessionError(null);
+    setSessionMode((current) => (current === mode ? null : mode));
+  }
+
+  function closeSessionPopover(): void {
+    setSessionMode(null);
+    setSessionError(null);
+  }
+
+  async function submitSession(mode: SessionPopoverMode): Promise<void> {
+    const trimmedPath = sessionPath.trim();
+    if (trimmedPath.length === 0) {
+      setSessionError("Enter a file path");
+      return;
+    }
+
+    setSessionBusy(true);
+    setSessionError(null);
+
+    const result =
+      mode === "export" ? await exportSession(trimmedPath) : await importSession(trimmedPath);
+
+    setSessionBusy(false);
+
+    if (!result.ok) {
+      setSessionError(result.error.message);
+      onError(result.error.message);
+      return;
+    }
+
+    setSessionMode(null);
+    if (mode === "import") {
+      onRefreshFlows();
+    }
+  }
+
+  async function handleClearHistory(): Promise<void> {
+    const result = await clearHistory();
+    if (!result.ok) {
+      onError(result.error.message);
+      return;
+    }
+    onFlowsCleared();
+  }
+
+  function handleMoreAction(actionId: string): void {
+    switch (actionId) {
+      case "import":
+        openSessionPopover("import");
+        break;
+      case "export":
+        openSessionPopover("export");
+        break;
+      case "clear":
+        void handleClearHistory();
+        break;
+      default:
+        break;
+    }
+  }
+
+  const moreItems: readonly ContextMenuItem[] = [
+    { kind: "item", id: "import", label: "Import Session…" },
+    { kind: "item", id: "export", label: "Export Session…" },
+    { kind: "separator", id: "separator-clear" },
+    {
+      kind: "item",
+      id: "clear",
+      label: "Clear History",
+      tone: "destructive",
+      disabled: flowCount === 0,
+    },
+  ];
+
+  return (
+    <>
+      <SelectMenu
+        options={METHOD_OPTIONS}
+        value={normalizeMethodFilter(query.method)}
+        onChange={handleMethodChange}
+        ariaLabel="Filter by method"
+      />
+
+      <SelectMenu
+        options={STATUS_OPTIONS}
+        value={query.statusClass ?? "all"}
+        onChange={handleStatusChange}
+        ariaLabel="Filter by status"
+      />
+
+      <Button
+        aria-pressed={query.modifiedOnly}
+        onClick={() => updateQuery({ modifiedOnly: !query.modifiedOnly })}
+      >
+        Modified
+      </Button>
+
+      <div ref={sessionAnchorRef}>
+        <MenuButton items={moreItems} onSelect={handleMoreAction} ariaLabel="More" />
+      </div>
+
+      <div ref={searchWrapperRef} className="history-toolbar__search">
+        <SearchField
+          value={query.search ?? ""}
+          onValueChange={handleSearchChange}
+          aria-label="Search traffic"
+        />
+      </div>
+
+      {sessionMode !== null ? (
+        <SessionPathPopover
+          mode={sessionMode}
+          open
+          anchorRef={sessionAnchorRef}
+          busy={sessionBusy}
+          path={sessionPath}
+          error={sessionError}
+          onPathChange={setSessionPath}
+          onClose={closeSessionPopover}
+          onSubmit={() => {
+            void submitSession(sessionMode);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

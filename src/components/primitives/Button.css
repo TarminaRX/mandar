@@ -1,0 +1,92 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 5px;
+  height: var(--control-height);
+  padding: 0 11px;
+  border-radius: var(--control-radius);
+  color: var(--label-primary);
+  font-size: var(--text-body);
+  font-weight: var(--weight-body);
+  line-height: 1;
+  user-select: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.button--icon-only {
+  width: var(--control-height);
+  padding: 0;
+}
+
+.button__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.button__label {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.button--prominent {
+  background: var(--accent-blue);
+  color: var(--on-accent);
+}
+
+.button--prominent:hover:not(:disabled) {
+  background: var(--accent-blue-hover);
+}
+
+.button--bordered,
+.button--destructive {
+  background: var(--control-bg);
+}
+
+.button--destructive {
+  color: var(--accent-red);
+}
+
+.button--bordered:hover:not(:disabled),
+.button--destructive:hover:not(:disabled) {
+  background: var(--control-bg-hover);
+}
+
+.button--bordered:active:not(:disabled),
+.button--destructive:active:not(:disabled) {
+  background: var(--control-bg-active);
+}
+
+.button--borderless:hover:not(:disabled) {
+  background: var(--fill-quaternary);
+}
+
+.button--borderless:active:not(:disabled) {
+  background: var(--fill-secondary);
+}
+
+.button[aria-pressed="true"],
+.button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-blue-tint);
+  color: var(--accent-blue-text);
+}
+
+.button:disabled {
+  background: var(--control-disabled-bg);
+  color: var(--label-tertiary);
+}
+
+.button--borderless:disabled {
+  background: transparent;
+}
+
+.button:focus-visible {
+  box-shadow: var(--focus-ring);
+}

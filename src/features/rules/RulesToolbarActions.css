@@ -1,0 +1,16 @@
+.rules-toolbar__popover-editor {
+  height: 220px;
+  overflow: hidden;
+  border-radius: var(--radius-row);
+  background: var(--input-bg);
+}
+
+.rules-toolbar__popover-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rules-toolbar__notice {
+  flex: 1 1 auto;
+}

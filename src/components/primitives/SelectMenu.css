@@ -1,0 +1,71 @@
+.select-menu {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.select-menu__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  color: var(--label-primary);
+  font-size: var(--text-body);
+  text-align: left;
+  transition: background-color var(--motion-fast);
+}
+
+.select-menu--filled .select-menu__trigger {
+  padding: 0 7px 0 10px;
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
+}
+
+.select-menu--filled .select-menu__trigger:hover,
+.select-menu--filled .select-menu__trigger.is-open {
+  background: var(--control-bg-hover);
+}
+
+.select-menu__trigger:focus-visible {
+  border-radius: var(--control-radius);
+  box-shadow: var(--focus-ring);
+}
+
+.select-menu__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-menu__value.is-placeholder {
+  color: var(--label-tertiary);
+}
+
+.select-menu__indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--label-secondary);
+}
+
+.select-menu--plain .select-menu__trigger {
+  gap: 9px;
+}
+
+.select-menu--plain .select-menu__indicator {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-capsule);
+  background: var(--control-bg);
+  color: var(--label-primary);
+}
+
+.select-menu--plain .select-menu__trigger:hover .select-menu__indicator,
+.select-menu--plain .select-menu__trigger.is-open .select-menu__indicator {
+  background: var(--control-bg-active);
+}
