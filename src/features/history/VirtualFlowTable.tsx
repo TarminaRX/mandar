@@ -13,8 +13,10 @@ import {
   formatDurationMs,
 } from "../../domain/httpFormat";
 import type { FlowId, FlowSummary } from "../../domain/types";
+import { isWebSocketFlow } from "../../domain/webSocketMessages";
 import { classNames } from "../../components/primitives/classNames";
 import { Icon } from "../../components/primitives/Icon";
+import { resolveRowNavigation } from "./rowNavigation";
 import "./VirtualFlowTable.css";
 
 export interface VirtualFlowTableContextMenuPosition {
@@ -58,6 +60,13 @@ function statusToneClass(flow: FlowSummary): string | undefined {
     return "flow-table__status--5xx";
   }
   return undefined;
+}
+
+function formatFlowType(flow: FlowSummary): string {
+  if (isWebSocketFlow(flow)) {
+    return flow.scheme;
+  }
+  return formatShortMimeType(flow.mimeType);
 }
 
 function formatShortMimeType(mimeType: string | null): string {
@@ -113,37 +122,13 @@ export function VirtualFlowTable({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (flows.length === 0) {
-      return;
-    }
-
-    if (
-      event.key !== "ArrowDown" &&
-      event.key !== "ArrowUp" &&
-      event.key !== "Home" &&
-      event.key !== "End"
-    ) {
+    const currentIndex = flows.findIndex((flow) => flow.id === selectedFlowId);
+    const nextIndex = resolveRowNavigation(event.key, currentIndex, flows.length);
+    if (nextIndex === null) {
       return;
     }
 
     event.preventDefault();
-
-    const currentIndex =
-      selectedFlowId === null
-        ? -1
-        : flows.findIndex((flow) => flow.id === selectedFlowId);
-
-    let nextIndex = currentIndex;
-    if (event.key === "ArrowDown") {
-      nextIndex = Math.min(flows.length - 1, currentIndex + 1);
-    } else if (event.key === "ArrowUp") {
-      nextIndex = Math.max(0, currentIndex - 1);
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else {
-      nextIndex = flows.length - 1;
-    }
-
     const nextFlow = flows[nextIndex];
     if (nextFlow === undefined) {
       return;
@@ -261,9 +246,9 @@ export function VirtualFlowTable({
                   <div
                     role="gridcell"
                     className="flow-table__cell flow-table__cell--secondary"
-                    title={flow.mimeType ?? undefined}
+                    title={isWebSocketFlow(flow) ? "WebSocket" : (flow.mimeType ?? undefined)}
                   >
-                    {formatShortMimeType(flow.mimeType)}
+                    {formatFlowType(flow)}
                   </div>
                   <div
                     role="gridcell"

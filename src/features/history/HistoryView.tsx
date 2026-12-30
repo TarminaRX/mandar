@@ -24,6 +24,7 @@ import type {
   FlowMessageSnapshot,
   FlowSummary,
 } from "../../domain/types";
+import { hasWebSocketMessages, isWebSocketFlow } from "../../domain/webSocketMessages";
 import {
   deleteFlow,
   getFlowDetail,
@@ -33,6 +34,7 @@ import {
   VirtualFlowTable,
   type VirtualFlowTableContextMenuPosition,
 } from "./VirtualFlowTable";
+import { WebSocketInspector } from "./WebSocketInspector";
 import "./HistoryView.css";
 
 interface ContextMenuState {
@@ -79,6 +81,17 @@ const FLOW_CONTEXT_MENU_ITEMS: readonly ContextMenuItem[] = [
     tone: "destructive",
   },
 ];
+
+const RULE_MENU_ITEM_IDS: ReadonlySet<string> = new Set([
+  "separator-rule-actions",
+  "create-rewrite",
+  "create-intercept",
+]);
+
+// Rules do not apply to WebSockets.
+const WEBSOCKET_CONTEXT_MENU_ITEMS = FLOW_CONTEXT_MENU_ITEMS.filter(
+  (item) => !RULE_MENU_ITEM_IDS.has(item.id),
+);
 
 function buildMessagePair(
   kind: Direction,
@@ -231,8 +244,16 @@ export function HistoryView({
     }
   }
 
+  const contextMenuFlow = flows.find((flow) => flow.id === contextMenu?.flowId);
+  const contextMenuItems =
+    contextMenuFlow !== undefined && isWebSocketFlow(contextMenuFlow)
+      ? WEBSOCKET_CONTEXT_MENU_ITEMS
+      : FLOW_CONTEXT_MENU_ITEMS;
+
   let inspectorSection: ReactElement | null = null;
   if (detail !== null) {
+    // A WebSocket's own size and time cover its messages, not this handshake.
+    const isHandshake = isWebSocketFlow(detail.summary);
     const requestPair = buildMessagePair(
       "request",
       detail.summary,
@@ -271,8 +292,10 @@ export function HistoryView({
           originalMessage={responsePair.modified !== null ? responsePair.original : null}
           modifiedMessage={responsePair.modified}
           mimeType={detail.summary.mimeType}
-          byteSize={detail.summary.responseBytes}
-          durationMs={detail.summary.totalMs}
+          byteSize={
+            isHandshake ? responsePair.original.sizeBytes : detail.summary.responseBytes
+          }
+          durationMs={isHandshake ? detail.summary.ttfbMs : detail.summary.totalMs}
         />
       );
 
@@ -289,12 +312,27 @@ export function HistoryView({
             message={requestPair.modified ?? requestPair.original}
             originalMessage={requestPair.modified !== null ? requestPair.original : null}
             modifiedMessage={requestPair.modified}
-            byteSize={detail.summary.requestBytes}
+            byteSize={
+              isHandshake ? requestPair.original.sizeBytes : detail.summary.requestBytes
+            }
           />
         }
         secondary={responseContent}
       />
     );
+
+    if (hasWebSocketMessages(detail.summary)) {
+      const flowId = detail.summary.id;
+      const latestSummary = flows.find((flow) => flow.id === flowId) ?? detail.summary;
+      inspectorSection = (
+        <WebSocketInspector
+          key={`websocket:${flowId}`}
+          flow={latestSummary}
+          handshake={inspectorSection}
+          onError={onError}
+        />
+      );
+    }
   }
 
   return (
@@ -346,7 +384,7 @@ export function HistoryView({
         open={contextMenu !== null}
         x={contextMenu?.x ?? 0}
         y={contextMenu?.y ?? 0}
-        items={FLOW_CONTEXT_MENU_ITEMS}
+        items={contextMenuItems}
         onSelect={handleContextAction}
         onClose={() => setContextMenu(null)}
         ariaLabel="Flow actions"

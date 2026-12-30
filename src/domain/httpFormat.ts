@@ -1,3 +1,4 @@
+import { isWebSocketFlow } from "./webSocketMessages";
 import type {
   AppResult,
   FlowDetail,
@@ -411,6 +412,8 @@ export function formatDurationMs(ms: number | null): string {
 const DEFAULT_SCHEME_PORTS: Readonly<Record<string, number>> = {
   http: 80,
   https: 443,
+  ws: 80,
+  wss: 443,
 };
 
 export function formatFlowUrl(summary: FlowSummary): string {
@@ -440,12 +443,14 @@ export function formatCurlCommand(detail: FlowDetail): string {
   const summary = detail.summary;
   const requestSnapshot = detail.requestOriginal;
   const requestBodyText = resolveSnapshotBodyText(requestSnapshot);
-  const commandParts: string[] = [
-    "curl",
-    "-X",
-    summary.method.toUpperCase(),
-    quoteShellArgument(formatFlowUrl(summary)),
-  ];
+  const flowUrl = formatFlowUrl(summary);
+  const commandParts: string[] = ["curl", "-X", summary.method.toUpperCase()];
+  if (isWebSocketFlow(summary)) {
+    // Not every curl build knows ws:// addresses, and the upgrade only exists in HTTP/1.1.
+    commandParts.push("--http1.1", quoteShellArgument(flowUrl.replace(/^ws/, "http")));
+  } else {
+    commandParts.push(quoteShellArgument(flowUrl));
+  }
 
   for (const header of requestSnapshot.headers) {
     const lowerName = header.name.toLowerCase();

@@ -2612,6 +2612,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tracing",
+ "tungstenite",
  "url",
  "uuid",
  "webpki-root-certs",

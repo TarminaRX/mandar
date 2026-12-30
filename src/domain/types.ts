@@ -1,5 +1,6 @@
 export type FlowId = number & { readonly __brand: "FlowId" };
 export type RuleId = string & { readonly __brand: "RuleId" };
+export type WebSocketMessageId = number & { readonly __brand: "WebSocketMessageId" };
 
 export function asFlowId(value: number): FlowId {
   return value as FlowId;
@@ -57,6 +58,34 @@ export interface FlowDetail {
   readonly responseOriginal: FlowMessageSnapshot | null;
   readonly responseModified: FlowMessageSnapshot | null;
   readonly matchedRuleIds: readonly RuleId[];
+}
+
+export type WebSocketSender = "client" | "server";
+
+export type WebSocketMessageKind = "text" | "binary" | "close";
+
+export interface WebSocketMessageSummary {
+  readonly id: WebSocketMessageId;
+  readonly sender: WebSocketSender;
+  readonly kind: WebSocketMessageKind;
+  readonly capturedAtMs: number;
+  readonly sizeBytes: number;
+  readonly preview: string;
+}
+
+export interface WebSocketMessagePage {
+  readonly messages: readonly WebSocketMessageSummary[];
+  readonly hasMore: boolean;
+}
+
+export type WebSocketPayload =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "binary"; readonly base64: string };
+
+export interface WebSocketMessageDetail {
+  readonly summary: WebSocketMessageSummary;
+  readonly payload: WebSocketPayload;
+  readonly isTruncated: boolean;
 }
 
 export interface PendingIntercept {

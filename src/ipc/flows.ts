@@ -6,6 +6,9 @@ import type {
   FlowId,
   FlowQuery,
   FlowSummary,
+  WebSocketMessageDetail,
+  WebSocketMessageId,
+  WebSocketMessagePage,
 } from "../domain/types";
 import { createEventChannel, invokeCommand } from "./client";
 
@@ -19,6 +22,19 @@ export function queryFlows(query: FlowQuery): Promise<AppResult<readonly FlowSum
 
 export function getFlowDetail(flowId: FlowId): Promise<AppResult<FlowDetail>> {
   return invokeCommand<FlowDetail>("get_flow_detail", { flowId });
+}
+
+export function listWebSocketMessages(
+  flowId: FlowId,
+  after: WebSocketMessageId | null,
+): Promise<AppResult<WebSocketMessagePage>> {
+  return invokeCommand<WebSocketMessagePage>("list_websocket_messages", { flowId, after });
+}
+
+export function getWebSocketMessage(
+  messageId: WebSocketMessageId,
+): Promise<AppResult<WebSocketMessageDetail>> {
+  return invokeCommand<WebSocketMessageDetail>("get_websocket_message", { messageId });
 }
 
 export function deleteFlow(flowId: FlowId): Promise<AppResult<boolean>> {

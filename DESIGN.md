@@ -90,6 +90,7 @@ Added 2026-12-30:
 - **Sidebar toggle**: a bare secondary icon with no background. It sits at the sidebar's trailing edge when open and beside the traffic lights when closed.
 - **Sidebar**: proxy name, address and switch on top, then Intercept, History, Rules, a gap, and Settings.
 - **History table**: 24px striped rows under a 28px header. The host is in the primary color and the rest is secondary. Selection is solid blue while the table has focus and gray when it does not.
+- **WebSocket flows** open a message list in the same table style, oldest first. It follows new messages while scrolled to the end. `Messages` and `Handshake` share one segmented control.
 - **Rule conditions** read as a sentence: `Host` `does not contain` `value`. Negation lives in the operator.
 - **Rule order**: drag, Option+Up / Option+Down, or right-click.
 

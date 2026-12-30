@@ -578,10 +578,102 @@ impl Pipeline {
         self.finish_flow(context, total_ms).await
     }
 
+    /// WebSocket handshakes skip rules and intercept, so they do not go through `begin_request`.
+    pub(crate) fn begin_websocket_flow(
+        &self,
+        handshake_url: &str,
+        protocol: String,
+        headers: &[HttpHeader],
+    ) -> Result<FlowContext, ProxyError> {
+        let url = websocket_url(handshake_url);
+        let (scheme, host, port, path, query) = parse_url_parts(&url)?;
+
+        Ok(FlowContext {
+            flow_id: FlowId(self.next_flow_id()),
+            started_at_ms: current_time_ms(),
+            started_instant: Instant::now(),
+            method: "GET".to_owned(),
+            url,
+            scheme,
+            host,
+            port,
+            path,
+            query,
+            protocol,
+            request_original: FlowMessageSnapshot::from_parts(headers.to_vec(), &[]),
+            request_modified: None,
+            response_original: None,
+            response_modified: None,
+            matched_rule_ids: Vec::new(),
+            auto_modified: false,
+            manual_modified: false,
+            dropped: false,
+            status: None,
+            mime_type: None,
+            response_bytes: 0,
+            ttfb_ms: None,
+            error: None,
+        })
+    }
+
+    pub(crate) async fn complete_refused_websocket_flow(
+        &self,
+        context: FlowContext,
+        status: u16,
+        headers: &[HttpHeader],
+        body: &[u8],
+        total_ms: u64,
+    ) -> Result<FlowSummary, ProxyError> {
+        let context = self.with_websocket_response(context, status, headers, body, total_ms);
+        self.finish_flow(context, total_ms).await
+    }
+
+    pub(crate) async fn open_websocket_flow(
+        &self,
+        context: FlowContext,
+        status: u16,
+        headers: &[HttpHeader],
+        ttfb_ms: u64,
+    ) -> Result<FlowSummary, ProxyError> {
+        let context = self.with_websocket_response(context, status, headers, &[], ttfb_ms);
+        self.store_flow(context, None).await
+    }
+
+    fn with_websocket_response(
+        &self,
+        mut context: FlowContext,
+        status: u16,
+        headers: &[HttpHeader],
+        body: &[u8],
+        ttfb_ms: u64,
+    ) -> FlowContext {
+        let max_capture_bytes = self.read_config().max_body_capture_bytes;
+        let response_snapshot = capture_snapshot(headers, body, max_capture_bytes);
+
+        context.status = Some(status);
+        context.mime_type = extract_primary_mime_type(headers);
+        context.response_bytes = response_snapshot.size_bytes;
+        context.response_original = Some(response_snapshot);
+        context.ttfb_ms = Some(ttfb_ms);
+        context
+    }
+
+    pub(crate) fn publish_flow(&self, summary: FlowSummary) {
+        self.flow_batcher.push(summary);
+    }
+
     pub async fn finish_flow(
         &self,
         context: FlowContext,
         total_ms: u64,
+    ) -> Result<FlowSummary, ProxyError> {
+        self.store_flow(context, Some(total_ms)).await
+    }
+
+    async fn store_flow(
+        &self,
+        context: FlowContext,
+        total_ms: Option<u64>,
     ) -> Result<FlowSummary, ProxyError> {
         let summary = FlowSummary {
             id: context.flow_id,
@@ -598,7 +690,7 @@ impl Pipeline {
             request_bytes: context.request_original.size_bytes,
             response_bytes: context.response_bytes,
             ttfb_ms: context.ttfb_ms,
-            total_ms: Some(total_ms),
+            total_ms,
             auto_modified: context.auto_modified,
             manual_modified: context.manual_modified,
             dropped: context.dropped,
@@ -665,7 +757,7 @@ where
         .map_err(|error| ProxyError::Storage(format!("blocking storage task failed: {error}")))?
 }
 
-fn current_time_ms() -> i64 {
+pub(crate) fn current_time_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis().min(i64::MAX as u128) as i64)
@@ -707,6 +799,13 @@ fn build_message_match_context(message: &MutableHttpMessage) -> Result<MatchCont
         &message.headers,
         body_text.as_deref(),
     )
+}
+
+fn websocket_url(handshake_url: &str) -> String {
+    match handshake_url.strip_prefix("http") {
+        Some(rest) => format!("ws{rest}"),
+        None => handshake_url.to_owned(),
+    }
 }
 
 fn parse_url_parts(url: &str) -> Result<(String, String, u16, String, Option<String>), ProxyError> {

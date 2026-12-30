@@ -9,28 +9,29 @@ use http::uri::Uri;
 use http::{Method, Request, Response, StatusCode, Version};
 use http_body_util::BodyExt;
 use hudsucker::{Body, HttpContext, HttpHandler, RequestOrResponse};
-use hyper::upgrade::OnUpgrade;
-use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::ca::{CaAuthority, CaExportFormat};
 use crate::error::ProxyError;
 use crate::intercept::InterceptQueue;
-use crate::pipeline::{run_storage_blocking, FlowBatcher, Pipeline, RequestOutcome};
+use crate::pipeline::{run_storage_blocking, FlowBatcher, FlowContext, Pipeline, RequestOutcome};
 use crate::rules;
 use crate::storage::Storage;
 use crate::types::{
     CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery, FlowSummary, HttpHeader,
     ImpersonationProfileInfo, InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept,
     ProxyConfig, ProxyStatus, RewriteRule, RuleId, RuleTestInput, RuleTestResult,
+    WebSocketMessageDetail, WebSocketMessageId, WebSocketMessagePage,
 };
 use crate::upstream::{
     available_impersonation_profiles, build_upstream_https_connector, headers_from_http,
-    UpstreamRequest, UpstreamTransport, WebSocketConnection, WebSocketResponse,
+    UpstreamRequest, UpstreamResponse, UpstreamTransport, WebSocketResponse,
 };
+use crate::websocket::{run_websocket_tunnel, WebSocketRecorder};
 
 const FLOW_BATCH_INTERVAL_MS: u64 = 50;
 const FLOW_BATCH_CHANNEL_CAPACITY: usize = 256;
@@ -61,6 +62,7 @@ struct ProxyServiceInner {
 struct ProxyRuntime {
     task: Option<JoinHandle<()>>,
     shutdown_token: Option<CancellationToken>,
+    websocket_tunnels: TaskTracker,
     bound_host: Option<String>,
     bound_port: Option<u16>,
 }
@@ -316,6 +318,23 @@ impl ProxyService {
             .await
     }
 
+    pub async fn list_websocket_messages(
+        &self,
+        flow_id: FlowId,
+        after: Option<WebSocketMessageId>,
+    ) -> Result<WebSocketMessagePage, ProxyError> {
+        self.run_storage_task(move |storage| storage.list_websocket_messages(flow_id, after))
+            .await
+    }
+
+    pub async fn get_websocket_message(
+        &self,
+        message_id: WebSocketMessageId,
+    ) -> Result<Option<WebSocketMessageDetail>, ProxyError> {
+        self.run_storage_task(move |storage| storage.get_websocket_message(message_id))
+            .await
+    }
+
     pub async fn delete_flow(&self, flow_id: FlowId) -> Result<bool, ProxyError> {
         self.run_storage_task(move |storage| storage.delete_flow(flow_id))
             .await
@@ -450,11 +469,13 @@ impl ProxyService {
         let ca = self.current_ca();
 
         let shutdown_token = CancellationToken::new();
+        let websocket_tunnels = TaskTracker::new();
         let handler = ProxyHandler {
             pipeline: self.inner.pipeline.clone(),
             ca: ca.clone(),
             upstream,
             shutdown_token: shutdown_token.clone(),
+            websocket_tunnels: websocket_tunnels.clone(),
         };
 
         let shutdown_token_for_proxy = shutdown_token.clone();
@@ -480,6 +501,7 @@ impl ProxyService {
             let mut runtime = self.lock_runtime();
             runtime.task = Some(task);
             runtime.shutdown_token = Some(shutdown_token);
+            runtime.websocket_tunnels = websocket_tunnels;
             runtime.bound_host = Some(config.listen_host.clone());
             runtime.bound_port = Some(bound_port);
         }
@@ -488,11 +510,11 @@ impl ProxyService {
     }
 
     pub async fn stop(&self) -> Result<ProxyStatus, ProxyError> {
-        let (task, shutdown_token) = {
+        let (task, shutdown_token, websocket_tunnels) = {
             let mut runtime = self.lock_runtime();
             let task = runtime.task.take();
             let shutdown_token = runtime.shutdown_token.take();
-            (task, shutdown_token)
+            (task, shutdown_token, runtime.websocket_tunnels.clone())
         };
 
         if let Some(token) = shutdown_token {
@@ -509,6 +531,10 @@ impl ProxyService {
                 }
             }
         }
+
+        // Closing tunnels still save their last messages.
+        websocket_tunnels.close();
+        websocket_tunnels.wait().await;
 
         Ok(self.status())
     }
@@ -553,6 +579,7 @@ struct ProxyHandler {
     ca: CaAuthority,
     upstream: UpstreamTransport,
     shutdown_token: CancellationToken,
+    websocket_tunnels: TaskTracker,
 }
 
 enum ProxyDecision {
@@ -577,11 +604,13 @@ impl ProxyHandler {
         if req.method() == Method::CONNECT {
             return Ok(ProxyDecision::Forward(req));
         }
-        if is_websocket_upgrade(&req) {
-            return Ok(ProxyDecision::Respond(self.relay_websocket(req).await));
-        }
 
-        if !self.should_intercept(ctx, &req).await {
+        let is_recorded = self.should_intercept(ctx, &req).await;
+        if is_websocket_upgrade(&req) {
+            let response = self.relay_websocket(req, is_recorded).await;
+            return Ok(ProxyDecision::Respond(response));
+        }
+        if !is_recorded {
             let response = self.forward_raw(req).await?;
             return Ok(ProxyDecision::Respond(response));
         }
@@ -679,11 +708,7 @@ impl ProxyHandler {
         let upstream_response = match self.upstream.send(upstream_request).await {
             Ok(response) => response,
             Err(error) => {
-                // `complete_error_response` adds the "proxy error" prefix itself.
-                let message = match error {
-                    ProxyError::Proxy(message) => message,
-                    other => other.to_string(),
-                };
+                let message = upstream_error_message(error);
                 return Ok(ProxyDecision::Respond(
                     self.complete_error_response(context, message, started_instant)
                         .await,
@@ -745,54 +770,164 @@ impl ProxyHandler {
         Ok(ProxyDecision::Respond(response))
     }
 
-    async fn relay_websocket(&self, mut req: Request<Body>) -> Response<Body> {
+    async fn relay_websocket(&self, mut req: Request<Body>, is_recorded: bool) -> Response<Body> {
+        let started_instant = Instant::now();
         let client_upgrade = hyper::upgrade::on(&mut req);
         let (parts, _) = req.into_parts();
-
-        let websocket_response = match request_url(&parts, "http") {
-            Ok(url) => {
-                self.upstream
-                    .open_websocket(UpstreamRequest {
-                        method: parts.method.to_string(),
-                        url,
-                        headers: headers_from_http(&parts.headers),
-                        body: Vec::new(),
-                    })
-                    .await
-            }
-            Err(error) => Err(error),
+        let url = match request_url(&parts, "http") {
+            Ok(url) => url,
+            Err(error) => return build_text_response(502, &format!("{error}\n")),
         };
+        let headers = headers_from_http(&parts.headers);
+
+        let flow_context = if is_recorded {
+            self.begin_websocket_flow(&url, protocol_label(parts.version), &headers)
+        } else {
+            None
+        };
+
+        let websocket_response = self
+            .upstream
+            .open_websocket(UpstreamRequest {
+                method: parts.method.to_string(),
+                url,
+                headers,
+                body: Vec::new(),
+            })
+            .await;
 
         match websocket_response {
             Ok(WebSocketResponse::Accepted {
                 headers,
                 connection,
             }) => {
-                tokio::spawn(tunnel_websocket(
+                let recorder = match flow_context {
+                    Some(context) => {
+                        self.start_recording_websocket(context, &headers, started_instant)
+                            .await
+                    }
+                    None => None,
+                };
+                self.websocket_tunnels.spawn(run_websocket_tunnel(
                     client_upgrade,
                     connection,
+                    recorder,
                     self.shutdown_token.clone(),
                 ));
                 build_websocket_accepted_response(headers)
             }
-            Ok(WebSocketResponse::Refused(refusal)) => match refusal.body.collect().await {
-                Ok(collected) => build_response(
-                    refusal.status,
-                    refusal.headers,
-                    collected.to_bytes().to_vec(),
-                ),
-                Err(error) => build_text_response(502, &format!("proxy error: {error}\n")),
-            },
+            Ok(WebSocketResponse::Refused(refusal)) => {
+                self.relay_websocket_refusal(refusal, flow_context, started_instant)
+                    .await
+            }
             Err(error) => {
-                tracing::warn!(error = %error, "failed to open upstream WebSocket");
-                build_text_response(502, &format!("{error}\n"))
+                self.websocket_error_response(error, flow_context, started_instant)
+                    .await
+            }
+        }
+    }
+
+    fn begin_websocket_flow(
+        &self,
+        url: &str,
+        protocol: String,
+        headers: &[HttpHeader],
+    ) -> Option<FlowContext> {
+        match self.pipeline.begin_websocket_flow(url, protocol, headers) {
+            Ok(context) => Some(context),
+            Err(error) => {
+                tracing::warn!(error = %error, "failed to record WebSocket handshake");
+                None
+            }
+        }
+    }
+
+    async fn start_recording_websocket(
+        &self,
+        context: FlowContext,
+        response_headers: &[HttpHeader],
+        started_instant: Instant,
+    ) -> Option<WebSocketRecorder> {
+        let status = StatusCode::SWITCHING_PROTOCOLS.as_u16();
+        let ttfb_ms = elapsed_ms_u64(started_instant);
+        let opened_flow = self
+            .pipeline
+            .open_websocket_flow(context, status, response_headers, ttfb_ms)
+            .await;
+
+        match opened_flow {
+            Ok(flow) => Some(WebSocketRecorder::new(
+                self.pipeline.clone(),
+                &flow,
+                response_headers,
+                started_instant,
+            )),
+            Err(error) => {
+                tracing::warn!(error = %error, "failed to persist WebSocket flow");
+                None
+            }
+        }
+    }
+
+    async fn relay_websocket_refusal(
+        &self,
+        refusal: UpstreamResponse,
+        flow_context: Option<FlowContext>,
+        started_instant: Instant,
+    ) -> Response<Body> {
+        let body = match refusal.body.collect().await {
+            Ok(collected) => collected.to_bytes().to_vec(),
+            Err(error) => {
+                let error =
+                    ProxyError::Proxy(format!("failed to read upstream response body: {error}"));
+                return self
+                    .websocket_error_response(error, flow_context, started_instant)
+                    .await;
+            }
+        };
+
+        if let Some(context) = flow_context {
+            let total_ms = elapsed_ms_u64(started_instant);
+            if let Err(error) = self
+                .pipeline
+                .complete_refused_websocket_flow(
+                    context,
+                    refusal.status,
+                    &refusal.headers,
+                    &body,
+                    total_ms,
+                )
+                .await
+            {
+                tracing::warn!(error = %error, "failed to persist refused WebSocket flow");
+            }
+        }
+        build_response(refusal.status, refusal.headers, body)
+    }
+
+    async fn websocket_error_response(
+        &self,
+        error: ProxyError,
+        flow_context: Option<FlowContext>,
+        started_instant: Instant,
+    ) -> Response<Body> {
+        tracing::warn!(error = %error, "failed to open upstream WebSocket");
+        let message = upstream_error_message(error);
+        match flow_context {
+            Some(context) => {
+                self.complete_error_response(context, message, started_instant)
+                    .await
+            }
+            None => {
+                let (status, headers, body) = error_response_parts(&message);
+                build_response(status, headers, body)
             }
         }
     }
 
     async fn complete_error_response(
         &self,
-        context: crate::pipeline::FlowContext,
+        context: FlowContext,
         error_message: String,
         started_instant: Instant,
     ) -> Response<Body> {
@@ -984,27 +1119,6 @@ fn header_lists_token(req: &Request<Body>, name: HeaderName, expected_token: &st
         })
 }
 
-async fn tunnel_websocket(
-    client_upgrade: OnUpgrade,
-    mut upstream_connection: Box<dyn WebSocketConnection>,
-    shutdown_token: CancellationToken,
-) {
-    let tunnel = async {
-        let client_connection = client_upgrade.await.map_err(std::io::Error::other)?;
-        let mut client_connection = TokioIo::new(client_connection);
-        tokio::io::copy_bidirectional(&mut client_connection, &mut upstream_connection).await
-    };
-
-    tokio::select! {
-        () = shutdown_token.cancelled() => {}
-        result = tunnel => {
-            if let Err(error) = result {
-                tracing::debug!(error = %error, "WebSocket tunnel ended early");
-            }
-        }
-    }
-}
-
 fn build_websocket_accepted_response(headers: Vec<HttpHeader>) -> Response<Body> {
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
@@ -1124,6 +1238,14 @@ fn build_response_with_content_type(
     response_builder
         .body(Body::from(body))
         .unwrap_or_else(|_| Response::new(Body::empty()))
+}
+
+/// `error_response_parts` adds the "proxy error" prefix itself.
+fn upstream_error_message(error: ProxyError) -> String {
+    match error {
+        ProxyError::Proxy(message) => message,
+        other => other.to_string(),
+    }
 }
 
 fn error_response_parts(error_message: &str) -> (u16, Vec<HttpHeader>, Vec<u8>) {

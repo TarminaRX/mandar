@@ -86,6 +86,8 @@ pub fn run() {
             commands::resolve_intercept,
             commands::query_flows,
             commands::get_flow_detail,
+            commands::list_websocket_messages,
+            commands::get_websocket_message,
             commands::delete_flow,
             commands::clear_history,
             commands::export_session,

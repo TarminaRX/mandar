@@ -17,7 +17,7 @@ use proxy_core::{
     CaExportFormat, Combinator, Condition, ConditionField, Direction, FlowDetail, FlowQuery,
     FlowSummary, HttpHeader, ImpersonationConfig, InterceptDecision, InterceptEvent, JsonPatchOp,
     MatchMode, PendingIntercept, ProxyConfig, ProxyError, ProxyService, RewriteAction, RewriteRule,
-    RuleId, Storage,
+    RuleId, Storage, WebSocketSender,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1598,7 +1598,7 @@ async fn spawn_echoing_websocket_server() -> (SocketAddr, JoinHandle<()>) {
                 }
                 let accepted = b"HTTP/1.1 101 Switching Protocols\r\n\
                     Connection: Upgrade\r\nUpgrade: websocket\r\n\
-                    Sec-WebSocket-Protocol: chat\r\n\r\nearly";
+                    Sec-WebSocket-Protocol: chat\r\n\r\n\x81\x05early";
                 stream.write_all(accepted).await.expect("accept websocket");
                 stream.flush().await.expect("flush acceptance");
                 let (mut reader, mut writer) = tokio::io::split(stream);
@@ -1659,20 +1659,112 @@ async fn check_websocket_relay(impersonation: ImpersonationConfig) {
         "{acceptance}"
     );
 
-    websocket.write_all(b"ping").await.expect("send bytes");
-    let mut echoed = [0; 9];
+    let masked_text_frame = [
+        0x81,
+        0x84,
+        1,
+        2,
+        3,
+        4,
+        b'p' ^ 1,
+        b'o' ^ 2,
+        b'n' ^ 3,
+        b'g' ^ 4,
+    ];
+    websocket
+        .write_all(&masked_text_frame)
+        .await
+        .expect("send frame");
+    let mut echoed = [0; 17];
     tokio::time::timeout(Duration::from_secs(5), websocket.read_exact(&mut echoed))
         .await
         .expect("echo arrives in time")
         .expect("read echo");
-    assert_eq!(&echoed, b"earlyping");
+    assert_eq!(&echoed[..7], b"\x81\x05early");
+    assert_eq!(echoed[7..], masked_text_frame);
+
+    let refused_flow = wait_for_flow(&proxy, |flow| flow.path == "/refused").await;
+    assert_eq!(refused_flow.summary.scheme, "wss");
+    assert_eq!(refused_flow.summary.status, Some(403));
+    assert!(refused_flow.summary.total_ms.is_some());
+
+    let open_flow = wait_for_flow(&proxy, |flow| flow.response_bytes == 9).await;
+    assert_eq!(open_flow.summary.path, "/chat");
+    assert_eq!(open_flow.summary.status, Some(101));
+    assert_eq!(open_flow.summary.request_bytes, 4);
+    assert_eq!(open_flow.summary.total_ms, None);
+    let page = proxy
+        .list_websocket_messages(open_flow.summary.id, None)
+        .await
+        .expect("list messages");
+    let mut conversation: Vec<(WebSocketSender, &str)> = page
+        .messages
+        .iter()
+        .map(|message| (message.sender, message.preview.as_str()))
+        .collect();
+    conversation.sort_by_key(|(_, preview)| *preview == "pong");
+    assert_eq!(conversation[0], (WebSocketSender::Server, "early"));
+    assert_eq!(conversation.len(), 3);
+    assert!(conversation.contains(&(WebSocketSender::Client, "pong")));
+    assert!(conversation.contains(&(WebSocketSender::Server, "pong")));
 
     proxy.stop().await.expect("stop proxy");
+    let closed_flow = proxy
+        .get_flow_detail(open_flow.summary.id)
+        .await
+        .expect("get flow")
+        .expect("flow exists");
+    assert!(closed_flow.summary.total_ms.is_some());
+    assert_eq!(closed_flow.summary.error, None);
     let mut leftover = Vec::new();
     // Closing without a TLS goodbye is an error here, and either way the tunnel has ended.
     let _ = tokio::time::timeout(Duration::from_secs(5), websocket.read_to_end(&mut leftover))
         .await
         .expect("stopping the proxy ends open websockets");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn failed_websockets_are_recorded_except_for_passthrough_hosts() {
+    for is_passthrough in [false, true] {
+        let mut config = ProxyConfig {
+            listen_port: 0,
+            ..ProxyConfig::default()
+        };
+        if is_passthrough {
+            config.tls_passthrough_hosts = vec!["127.0.0.1".to_owned()];
+        }
+        let storage = Storage::open_in_memory().expect("open storage");
+        let data_dir = unique_temp_dir("websocket-failure");
+        let (proxy, proxy_addr) = start_proxy_with_config(&data_dir, config, storage).await;
+
+        let response = send_proxy_http(
+            proxy_addr,
+            "GET",
+            "http://127.0.0.1:1/socket",
+            vec![
+                ("Connection".to_owned(), "Upgrade".to_owned()),
+                ("Upgrade".to_owned(), "websocket".to_owned()),
+            ],
+            Vec::new(),
+        )
+        .await;
+        assert_eq!(response.status, 502);
+        let message = String::from_utf8_lossy(&response.body);
+        assert_eq!(message.matches("proxy error").count(), 1, "{message}");
+
+        let flows = proxy
+            .query_flows(FlowQuery::default())
+            .await
+            .expect("query flows");
+        if is_passthrough {
+            assert!(flows.is_empty());
+        } else {
+            assert_eq!(flows.len(), 1);
+            assert_eq!(flows[0].scheme, "ws");
+            assert!(flows[0].error.is_some());
+        }
+        proxy.stop().await.expect("stop proxy");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -4,6 +4,7 @@ use proxy_core::{
     CaAuthority, CaExportFormat, CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery,
     FlowSummary, ImpersonationProfileInfo, InterceptDecision, InterceptEvent, InterceptRule,
     PendingIntercept, ProxyConfig, ProxyStatus, RewriteRule, RuleId, RuleTestInput, RuleTestResult,
+    WebSocketMessageDetail, WebSocketMessageId, WebSocketMessagePage,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -162,6 +163,36 @@ pub async fn get_flow_detail(
     match detail {
         Some(detail) => Ok(detail),
         None => Err(IpcError::not_found(format!("flow {flow_id} not found"))),
+    }
+}
+
+#[tauri::command]
+pub async fn list_websocket_messages(
+    state: State<'_, AppState>,
+    flow_id: FlowId,
+    after: Option<WebSocketMessageId>,
+) -> Result<WebSocketMessagePage, IpcError> {
+    state
+        .proxy_service
+        .list_websocket_messages(flow_id, after)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn get_websocket_message(
+    state: State<'_, AppState>,
+    message_id: WebSocketMessageId,
+) -> Result<WebSocketMessageDetail, IpcError> {
+    let message = state
+        .proxy_service
+        .get_websocket_message(message_id)
+        .await
+        .map_err(IpcError::from)?;
+
+    match message {
+        Some(message) => Ok(message),
+        None => Err(IpcError::not_found("message not found".to_owned())),
     }
 }
 

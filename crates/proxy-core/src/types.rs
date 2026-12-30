@@ -177,6 +177,68 @@ pub struct FlowDetail {
     pub matched_rule_ids: Vec<RuleId>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WebSocketMessageId(pub u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WebSocketSender {
+    Client,
+    Server,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WebSocketMessageKind {
+    Text,
+    Binary,
+    Close,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapturedWebSocketMessage {
+    pub sender: WebSocketSender,
+    pub kind: WebSocketMessageKind,
+    pub captured_at_ms: i64,
+    /// Cut off at the body capture limit, while `size_bytes` is always the full size.
+    pub payload: Vec<u8>,
+    pub size_bytes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSocketMessageSummary {
+    pub id: WebSocketMessageId,
+    pub sender: WebSocketSender,
+    pub kind: WebSocketMessageKind,
+    pub captured_at_ms: i64,
+    pub size_bytes: usize,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSocketMessagePage {
+    pub messages: Vec<WebSocketMessageSummary>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WebSocketPayload {
+    Text { text: String },
+    Binary { base64: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSocketMessageDetail {
+    pub summary: WebSocketMessageSummary,
+    pub payload: WebSocketPayload,
+    pub is_truncated: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingIntercept {

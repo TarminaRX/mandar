@@ -230,10 +230,9 @@ function mergeFlowBatch(
   }
 
   for (const flow of incomingFlows) {
-    if (flowMatchesQuery(flow, query)) {
+    // A search also matches bodies and messages, which a summary does not carry.
+    if (flowsById.has(flow.id) || flowMatchesQuery(flow, query)) {
       flowsById.set(flow.id, flow);
-    } else {
-      flowsById.delete(flow.id);
     }
   }
 

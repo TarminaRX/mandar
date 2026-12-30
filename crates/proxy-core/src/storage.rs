@@ -1,18 +1,26 @@
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 
 use crate::error::ProxyError;
 use crate::rules::{default_intercept_rules, validate_intercept_rule, validate_rewrite_rule};
 use crate::types::{
-    Combinator, Condition, Direction, FlowDetail, FlowId, FlowMessageSnapshot, FlowQuery,
-    FlowSummary, HttpHeader, InterceptRule, ProxyConfig, RewriteAction, RewriteRule,
-    RuleActionMode, RuleId, StatusClass,
+    is_binary_body, CapturedWebSocketMessage, Combinator, Condition, Direction, FlowDetail, FlowId,
+    FlowMessageSnapshot, FlowQuery, FlowSummary, HttpHeader, InterceptRule, ProxyConfig,
+    RewriteAction, RewriteRule, RuleActionMode, RuleId, StatusClass, WebSocketMessageDetail,
+    WebSocketMessageId, WebSocketMessageKind, WebSocketMessagePage, WebSocketMessageSummary,
+    WebSocketPayload, WebSocketSender,
 };
 
 const META_DEFAULT_INTERCEPTS_SEEDED: &str = "default_intercept_rules_seeded";
 const BLOB_COMPRESSION_LEVEL: i32 = 3;
+const WEBSOCKET_PAGE_SIZE: usize = 1000;
+const WEBSOCKET_TEXT_PREVIEW_CHARACTERS: usize = 240;
+const WEBSOCKET_BINARY_PREVIEW_BYTES: usize = 48;
 
 const REQUIRED_SESSION_TABLES: [&str; 7] = [
     "flows",
@@ -28,6 +36,8 @@ const FLOW_SUMMARY_COLUMNS: &str = "flows.id, flows.started_at, flows.method, fl
      flows.host, flows.port, flows.path, flows.query, flows.protocol, flows.status, \
      flows.mime_type, flows.req_bytes, flows.res_bytes, flows.ttfb_ms, flows.total_ms, \
      flows.auto_modified, flows.manual_modified, flows.dropped, flows.error";
+
+const WEBSOCKET_SUMMARY_COLUMNS: &str = "id, sender, kind, captured_at, size_bytes, preview";
 
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS metadata (
@@ -83,6 +93,26 @@ CREATE VIRTUAL TABLE IF NOT EXISTS flows_fts USING fts5(
     res_text
 );
 
+CREATE TABLE IF NOT EXISTS websocket_messages (
+    id INTEGER PRIMARY KEY,
+    flow_id INTEGER NOT NULL REFERENCES flows(id) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    captured_at INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    preview TEXT NOT NULL,
+    payload BLOB NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_websocket_messages_flow ON websocket_messages(flow_id, id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS websocket_messages_fts USING fts5(message_text);
+
+CREATE TRIGGER IF NOT EXISTS websocket_messages_fts_delete AFTER DELETE ON websocket_messages
+BEGIN
+    DELETE FROM websocket_messages_fts WHERE rowid = old.id;
+END;
+
 CREATE TABLE IF NOT EXISTS intercept_rules (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -111,6 +141,22 @@ CREATE TABLE IF NOT EXISTS app_config (
     config_json TEXT NOT NULL
 );
 "#;
+
+/// Includes the start time because an imported session can reuse the id of an open WebSocket.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WebSocketFlowKey {
+    flow_id: FlowId,
+    started_at_ms: i64,
+}
+
+impl From<&FlowSummary> for WebSocketFlowKey {
+    fn from(flow: &FlowSummary) -> Self {
+        Self {
+            flow_id: flow.id,
+            started_at_ms: flow.started_at_ms,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Storage {
@@ -225,7 +271,6 @@ impl Storage {
     }
 
     pub fn query_flows(&self, query: &FlowQuery) -> Result<Vec<FlowSummary>, ProxyError> {
-        let mut joins: Vec<&str> = Vec::new();
         let mut conditions: Vec<String> = Vec::new();
         let mut parameters: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
 
@@ -235,12 +280,18 @@ impl Storage {
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            joins.push("JOIN flows_fts ON flows_fts.rowid = flows.id");
             let fts_query = build_fts_query(search);
             if fts_query.is_empty() {
                 conditions.push("1 = 0".to_owned());
             } else {
-                conditions.push("flows_fts MATCH ?".to_owned());
+                conditions.push(
+                    "(flows.id IN (SELECT rowid FROM flows_fts WHERE flows_fts MATCH ?) \
+                     OR flows.id IN (SELECT flow_id FROM websocket_messages WHERE id IN \
+                     (SELECT rowid FROM websocket_messages_fts \
+                     WHERE websocket_messages_fts MATCH ?)))"
+                        .to_owned(),
+                );
+                parameters.push(Box::new(fts_query.clone()));
                 parameters.push(Box::new(fts_query));
             }
         }
@@ -282,10 +333,6 @@ impl Storage {
         }
 
         let mut sql = format!("SELECT {FLOW_SUMMARY_COLUMNS} FROM flows");
-        if !joins.is_empty() {
-            sql.push(' ');
-            sql.push_str(&joins.join(" "));
-        }
         if !conditions.is_empty() {
             sql.push_str(" WHERE ");
             sql.push_str(&conditions.join(" AND "));
@@ -371,6 +418,121 @@ impl Storage {
         }))
     }
 
+    /// Returns `None` when the flow no longer exists, for example after History was cleared.
+    pub(crate) fn append_websocket_messages(
+        &self,
+        flow_key: WebSocketFlowKey,
+        messages: &[CapturedWebSocketMessage],
+    ) -> Result<Option<FlowSummary>, ProxyError> {
+        let mut client_bytes = 0;
+        let mut server_bytes = 0;
+        for message in messages {
+            match message.sender {
+                WebSocketSender::Client => client_bytes += message.size_bytes,
+                WebSocketSender::Server => server_bytes += message.size_bytes,
+            }
+        }
+
+        let mut connection = self.lock_connection()?;
+        let transaction = connection.transaction()?;
+        let updated_flow = update_websocket_flow_on_connection(
+            &transaction,
+            flow_key,
+            "req_bytes = req_bytes + ?3, res_bytes = res_bytes + ?4",
+            &[
+                &sql_from_usize(client_bytes, "request_bytes")?,
+                &sql_from_usize(server_bytes, "response_bytes")?,
+            ],
+        )?;
+        if updated_flow.is_none() {
+            return Ok(None);
+        }
+
+        for message in messages {
+            insert_websocket_message_on_connection(&transaction, flow_key.flow_id, message)?;
+        }
+        transaction.commit()?;
+        Ok(updated_flow)
+    }
+
+    pub(crate) fn set_websocket_flow_error(
+        &self,
+        flow_key: WebSocketFlowKey,
+        reason: &str,
+    ) -> Result<Option<FlowSummary>, ProxyError> {
+        let connection = self.lock_connection()?;
+        update_websocket_flow_on_connection(&connection, flow_key, "error = ?3", &[&reason])
+    }
+
+    pub(crate) fn finish_websocket_flow(
+        &self,
+        flow_key: WebSocketFlowKey,
+        total_ms: u64,
+    ) -> Result<Option<FlowSummary>, ProxyError> {
+        let total_ms = optional_u64_to_sql(Some(total_ms), "total_ms")?;
+        let connection = self.lock_connection()?;
+        update_websocket_flow_on_connection(&connection, flow_key, "total_ms = ?3", &[&total_ms])
+    }
+
+    pub fn list_websocket_messages(
+        &self,
+        flow_id: FlowId,
+        after: Option<WebSocketMessageId>,
+    ) -> Result<WebSocketMessagePage, ProxyError> {
+        let after_id = match after {
+            Some(message_id) => websocket_message_id_to_sql(message_id)?,
+            None => 0,
+        };
+        let page_size = sql_from_usize(WEBSOCKET_PAGE_SIZE, "page size")?;
+
+        let connection = self.lock_connection()?;
+        let sql = format!(
+            "SELECT {WEBSOCKET_SUMMARY_COLUMNS} FROM websocket_messages \
+             WHERE flow_id = ?1 AND id > ?2 ORDER BY id ASC LIMIT ?3"
+        );
+        let mut statement = connection.prepare(&sql)?;
+        let mut rows = statement.query(params![flow_id_to_sql(flow_id)?, after_id, page_size])?;
+
+        let mut messages = Vec::new();
+        while let Some(row) = rows.next()? {
+            messages.push(websocket_message_summary_from_row(row)?);
+        }
+        let has_more = messages.len() == WEBSOCKET_PAGE_SIZE;
+        Ok(WebSocketMessagePage { messages, has_more })
+    }
+
+    pub fn get_websocket_message(
+        &self,
+        message_id: WebSocketMessageId,
+    ) -> Result<Option<WebSocketMessageDetail>, ProxyError> {
+        let connection = self.lock_connection()?;
+        let sql = format!(
+            "SELECT {WEBSOCKET_SUMMARY_COLUMNS}, payload FROM websocket_messages WHERE id = ?1"
+        );
+        let mut statement = connection.prepare(&sql)?;
+        let mut rows = statement.query(params![websocket_message_id_to_sql(message_id)?])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+
+        let summary = websocket_message_summary_from_row(row)?;
+        let compressed_payload: Vec<u8> = row.get(6)?;
+        let payload_bytes = decompress_body_blob(&compressed_payload)?;
+        let payload = match readable_websocket_text(summary.kind, &payload_bytes) {
+            Some(text) => WebSocketPayload::Text {
+                text: text.into_owned(),
+            },
+            None => WebSocketPayload::Binary {
+                base64: BASE64_STANDARD.encode(&payload_bytes),
+            },
+        };
+        Ok(Some(WebSocketMessageDetail {
+            is_truncated: payload_bytes.len() < summary.size_bytes,
+            summary,
+            payload,
+        }))
+    }
+
     pub fn delete_flow(&self, flow_id: FlowId) -> Result<bool, ProxyError> {
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction()?;
@@ -389,8 +551,7 @@ impl Storage {
     pub fn clear_history(&self) -> Result<(), ProxyError> {
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction()?;
-        transaction.execute("DELETE FROM flows_fts", [])?;
-        transaction.execute("DELETE FROM flows", [])?;
+        delete_all_flows_on_connection(&transaction)?;
         transaction.commit()?;
         Ok(())
     }
@@ -888,6 +1049,103 @@ fn searchable_body_text(
     }
 }
 
+fn update_websocket_flow_on_connection(
+    connection: &Connection,
+    flow_key: WebSocketFlowKey,
+    assignments: &str,
+    assigned_values: &[&dyn rusqlite::ToSql],
+) -> Result<Option<FlowSummary>, ProxyError> {
+    let flow_id = flow_id_to_sql(flow_key.flow_id)?;
+    let mut parameters: Vec<&dyn rusqlite::ToSql> = vec![&flow_id, &flow_key.started_at_ms];
+    parameters.extend_from_slice(assigned_values);
+
+    let sql = format!(
+        "UPDATE flows SET {assignments} WHERE id = ?1 AND started_at = ?2 \
+         RETURNING {FLOW_SUMMARY_COLUMNS}"
+    );
+    let mut statement = connection.prepare(&sql)?;
+    let mut rows = statement.query(params_from_iter(parameters))?;
+    match rows.next()? {
+        Some(row) => Ok(Some(flow_summary_from_row(row)?)),
+        None => Ok(None),
+    }
+}
+
+fn insert_websocket_message_on_connection(
+    connection: &Connection,
+    flow_id: FlowId,
+    message: &CapturedWebSocketMessage,
+) -> Result<(), ProxyError> {
+    let readable_text = readable_websocket_text(message.kind, &message.payload);
+    let preview = match &readable_text {
+        Some(text) => text
+            .chars()
+            .take(WEBSOCKET_TEXT_PREVIEW_CHARACTERS)
+            .collect(),
+        None => binary_preview(&message.payload),
+    };
+
+    connection.execute(
+        "INSERT INTO websocket_messages (flow_id, sender, kind, captured_at, size_bytes, \
+         preview, payload) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            flow_id_to_sql(flow_id)?,
+            websocket_sender_to_db(message.sender),
+            websocket_message_kind_to_db(message.kind),
+            message.captured_at_ms,
+            sql_from_usize(message.size_bytes, "size_bytes")?,
+            preview,
+            compress_body_blob(&message.payload)?,
+        ],
+    )?;
+
+    if let Some(text) = readable_text {
+        connection.execute(
+            "INSERT INTO websocket_messages_fts (rowid, message_text) VALUES (?1, ?2)",
+            params![connection.last_insert_rowid(), text],
+        )?;
+    }
+    Ok(())
+}
+
+/// Many servers send JSON in binary frames, so readable bytes count as text too.
+fn readable_websocket_text(kind: WebSocketMessageKind, payload: &[u8]) -> Option<Cow<'_, str>> {
+    match kind {
+        WebSocketMessageKind::Text | WebSocketMessageKind::Close => {
+            Some(String::from_utf8_lossy(payload))
+        }
+        WebSocketMessageKind::Binary if is_binary_body(payload) => None,
+        WebSocketMessageKind::Binary => Some(String::from_utf8_lossy(payload)),
+    }
+}
+
+fn binary_preview(payload: &[u8]) -> String {
+    let previewed_bytes = &payload[..payload.len().min(WEBSOCKET_BINARY_PREVIEW_BYTES)];
+    let hex_bytes: Vec<String> = previewed_bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    hex_bytes.join(" ")
+}
+
+fn websocket_message_summary_from_row(
+    row: &Row<'_>,
+) -> Result<WebSocketMessageSummary, ProxyError> {
+    let raw_id: i64 = row.get(0)?;
+    let sender_raw: String = row.get(1)?;
+    let kind_raw: String = row.get(2)?;
+    let size_bytes_raw: i64 = row.get(4)?;
+
+    Ok(WebSocketMessageSummary {
+        id: WebSocketMessageId(u64_from_sql(raw_id, "id")?),
+        sender: websocket_sender_from_db(&sender_raw)?,
+        kind: websocket_message_kind_from_db(&kind_raw)?,
+        captured_at_ms: row.get(3)?,
+        size_bytes: usize_from_sql(size_bytes_raw, "size_bytes")?,
+        preview: row.get(5)?,
+    })
+}
+
 fn flow_summary_from_row(row: &Row<'_>) -> Result<FlowSummary, ProxyError> {
     let raw_id: i64 = row.get(0)?;
     let port_raw: i64 = row.get(5)?;
@@ -1092,6 +1350,42 @@ fn reorder_rules_table(
     Ok(())
 }
 
+fn websocket_sender_to_db(sender: WebSocketSender) -> &'static str {
+    match sender {
+        WebSocketSender::Client => "client",
+        WebSocketSender::Server => "server",
+    }
+}
+
+fn websocket_sender_from_db(value: &str) -> Result<WebSocketSender, ProxyError> {
+    match value {
+        "client" => Ok(WebSocketSender::Client),
+        "server" => Ok(WebSocketSender::Server),
+        other => Err(ProxyError::Storage(format!(
+            "invalid stored WebSocket sender: {other}"
+        ))),
+    }
+}
+
+fn websocket_message_kind_to_db(kind: WebSocketMessageKind) -> &'static str {
+    match kind {
+        WebSocketMessageKind::Text => "text",
+        WebSocketMessageKind::Binary => "binary",
+        WebSocketMessageKind::Close => "close",
+    }
+}
+
+fn websocket_message_kind_from_db(value: &str) -> Result<WebSocketMessageKind, ProxyError> {
+    match value {
+        "text" => Ok(WebSocketMessageKind::Text),
+        "binary" => Ok(WebSocketMessageKind::Binary),
+        "close" => Ok(WebSocketMessageKind::Close),
+        other => Err(ProxyError::Storage(format!(
+            "invalid stored WebSocket message kind: {other}"
+        ))),
+    }
+}
+
 fn direction_to_db(direction: Direction) -> &'static str {
     match direction {
         Direction::Request => "request",
@@ -1143,25 +1437,39 @@ fn combinator_from_db(value: &str) -> Result<Combinator, ProxyError> {
     }
 }
 
+fn imported_table_exists(connection: &Connection, table: &str) -> Result<bool, ProxyError> {
+    let table_marker: Option<i64> = connection
+        .query_row(
+            "SELECT 1 FROM imported.sqlite_master WHERE type = 'table' AND name = ?1",
+            params![table],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(table_marker.is_some())
+}
+
+fn delete_all_flows_on_connection(connection: &Connection) -> Result<(), ProxyError> {
+    connection.execute("DELETE FROM flows_fts", [])?;
+    connection.execute("DELETE FROM websocket_messages_fts", [])?;
+    connection.execute("DELETE FROM flows", [])?;
+    Ok(())
+}
+
 fn copy_attached_session(connection: &mut Connection) -> Result<(), ProxyError> {
     for table in REQUIRED_SESSION_TABLES {
-        let exists: Option<i64> = connection
-            .query_row(
-                "SELECT 1 FROM imported.sqlite_master WHERE type = 'table' AND name = ?1",
-                params![table],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if exists.is_none() {
+        if !imported_table_exists(connection, table)? {
             return Err(ProxyError::Validation(format!(
                 "session file is missing required table '{table}'"
             )));
         }
     }
 
+    // Sessions exported by older versions have no WebSocket messages.
+    let has_websocket_messages = imported_table_exists(connection, "websocket_messages")?
+        && imported_table_exists(connection, "websocket_messages_fts")?;
+
     let transaction = connection.transaction()?;
-    transaction.execute("DELETE FROM flows_fts", [])?;
-    transaction.execute("DELETE FROM flows", [])?;
+    delete_all_flows_on_connection(&transaction)?;
     transaction.execute("DELETE FROM intercept_rules", [])?;
     transaction.execute("DELETE FROM rewrite_rules", [])?;
     transaction.execute("DELETE FROM app_config", [])?;
@@ -1188,6 +1496,19 @@ fn copy_attached_session(connection: &mut Connection) -> Result<(), ProxyError> 
          SELECT rowid, host, path, query, req_text, res_text FROM imported.flows_fts",
         [],
     )?;
+    if has_websocket_messages {
+        transaction.execute(
+            "INSERT INTO websocket_messages (id, flow_id, sender, kind, captured_at, size_bytes, \
+             preview, payload) SELECT id, flow_id, sender, kind, captured_at, size_bytes, \
+             preview, payload FROM imported.websocket_messages",
+            [],
+        )?;
+        transaction.execute(
+            "INSERT INTO websocket_messages_fts (rowid, message_text) \
+             SELECT rowid, message_text FROM imported.websocket_messages_fts",
+            [],
+        )?;
+    }
     transaction.execute(
         "INSERT INTO intercept_rules (id, name, enabled, sort_order, direction, action, \
          combinator, conditions_json) SELECT id, name, enabled, sort_order, direction, action, \
@@ -1219,6 +1540,15 @@ fn flow_id_to_sql(flow_id: FlowId) -> Result<i64, ProxyError> {
         ProxyError::Validation(format!(
             "flow id {} exceeds SQLite integer range",
             flow_id.0
+        ))
+    })
+}
+
+fn websocket_message_id_to_sql(message_id: WebSocketMessageId) -> Result<i64, ProxyError> {
+    i64::try_from(message_id.0).map_err(|_| {
+        ProxyError::Validation(format!(
+            "WebSocket message id {} exceeds SQLite integer range",
+            message_id.0
         ))
     })
 }
@@ -2593,6 +2923,254 @@ mod tests {
 
         let _ = std::fs::remove_file(&session_path);
         let _ = std::fs::remove_file(&invalid_path);
+    }
+
+    fn websocket_message(
+        sender: WebSocketSender,
+        kind: WebSocketMessageKind,
+        payload: &[u8],
+    ) -> CapturedWebSocketMessage {
+        CapturedWebSocketMessage {
+            sender,
+            kind,
+            captured_at_ms: 1_700_000_000_500,
+            payload: payload.to_vec(),
+            size_bytes: payload.len(),
+        }
+    }
+
+    fn search_flow_ids(storage: &Storage, search: &str) -> Vec<u64> {
+        let query = FlowQuery {
+            search: Some(search.to_owned()),
+            ..FlowQuery::default()
+        };
+        let flows = storage.query_flows(&query).expect("search flows");
+        flows.into_iter().map(|flow| flow.id.0).collect()
+    }
+
+    fn count_searchable_messages(storage: &Storage) -> i64 {
+        let connection = storage.lock_connection().expect("lock connection");
+        connection
+            .query_row("SELECT COUNT(*) FROM websocket_messages_fts", [], |row| {
+                row.get(0)
+            })
+            .expect("count searchable messages")
+    }
+
+    #[test]
+    fn websocket_messages_are_listed_searchable_and_counted() {
+        let storage = Storage::open_in_memory().expect("open storage");
+        let flow = sample_flow(1);
+        let flow_key = WebSocketFlowKey::from(&flow.summary);
+        storage.insert_flow(&flow).expect("insert flow");
+        storage.insert_flow(&sample_flow(2)).expect("insert flow");
+
+        let long_text = "é".repeat(500);
+        let mut truncated = websocket_message(
+            WebSocketSender::Server,
+            WebSocketMessageKind::Text,
+            long_text.as_bytes(),
+        );
+        truncated.size_bytes = 5000;
+        let updated_flow = storage
+            .append_websocket_messages(
+                flow_key,
+                &[
+                    websocket_message(
+                        WebSocketSender::Client,
+                        WebSocketMessageKind::Text,
+                        b"hello needle",
+                    ),
+                    websocket_message(
+                        WebSocketSender::Server,
+                        WebSocketMessageKind::Binary,
+                        &[0, 255, 16],
+                    ),
+                    websocket_message(
+                        WebSocketSender::Server,
+                        WebSocketMessageKind::Binary,
+                        b"{\"ok\":1}",
+                    ),
+                    truncated,
+                ],
+            )
+            .expect("append messages")
+            .expect("flow exists");
+        assert_eq!(
+            updated_flow.request_bytes,
+            flow.summary.request_bytes + "hello needle".len()
+        );
+        assert_eq!(
+            updated_flow.response_bytes,
+            flow.summary.response_bytes + 3 + 8 + 5000
+        );
+
+        let page = storage
+            .list_websocket_messages(FlowId(1), None)
+            .expect("list messages");
+        assert!(!page.has_more);
+        let previews: Vec<&str> = page
+            .messages
+            .iter()
+            .map(|message| message.preview.as_str())
+            .collect();
+        assert_eq!(previews[..3], ["hello needle", "00 ff 10", "{\"ok\":1}"]);
+        assert_eq!(
+            previews[3].chars().count(),
+            WEBSOCKET_TEXT_PREVIEW_CHARACTERS
+        );
+
+        let newer_page = storage
+            .list_websocket_messages(FlowId(1), Some(page.messages[2].id))
+            .expect("list newer messages");
+        assert_eq!(newer_page.messages, page.messages[3..]);
+
+        let load = |index: usize| {
+            storage
+                .get_websocket_message(page.messages[index].id)
+                .expect("get message")
+                .expect("message exists")
+        };
+        assert_eq!(
+            load(1).payload,
+            WebSocketPayload::Binary {
+                base64: "AP8Q".to_owned()
+            }
+        );
+        assert!(!load(1).is_truncated);
+        assert_eq!(load(3).payload, WebSocketPayload::Text { text: long_text });
+        assert!(load(3).is_truncated);
+
+        assert_eq!(search_flow_ids(&storage, "needle"), vec![1]);
+        assert_eq!(search_flow_ids(&storage, "alice"), vec![2, 1]);
+
+        let finished_flow = storage
+            .finish_websocket_flow(flow_key, 900)
+            .expect("finish flow")
+            .expect("flow exists");
+        assert_eq!(finished_flow.total_ms, Some(900));
+        let failed_flow = storage
+            .set_websocket_flow_error(flow_key, "unreadable")
+            .expect("set error")
+            .expect("flow exists");
+        assert_eq!(failed_flow.error.as_deref(), Some("unreadable"));
+        let stored_flow = storage
+            .get_flow_detail(FlowId(1))
+            .expect("get flow")
+            .expect("flow exists");
+        assert_eq!(stored_flow.summary, failed_flow);
+    }
+
+    #[test]
+    fn long_websocket_conversations_are_paged() {
+        let storage = Storage::open_in_memory().expect("open storage");
+        let flow = sample_flow(1);
+        storage.insert_flow(&flow).expect("insert flow");
+        let messages =
+            vec![
+                websocket_message(WebSocketSender::Client, WebSocketMessageKind::Text, b"tick");
+                WEBSOCKET_PAGE_SIZE + 5
+            ];
+        storage
+            .append_websocket_messages(WebSocketFlowKey::from(&flow.summary), &messages)
+            .expect("append messages");
+
+        let first_page = storage
+            .list_websocket_messages(FlowId(1), None)
+            .expect("first page");
+        assert!(first_page.has_more);
+        assert_eq!(first_page.messages.len(), WEBSOCKET_PAGE_SIZE);
+        let last_id = first_page.messages.last().map(|message| message.id);
+        let second_page = storage
+            .list_websocket_messages(FlowId(1), last_id)
+            .expect("second page");
+        assert!(!second_page.has_more);
+        assert_eq!(second_page.messages.len(), 5);
+    }
+
+    #[test]
+    fn deleting_a_flow_removes_its_websocket_messages_and_stops_recording() {
+        let storage = Storage::open_in_memory().expect("open storage");
+        let message = websocket_message(
+            WebSocketSender::Client,
+            WebSocketMessageKind::Text,
+            b"needle",
+        );
+        for flow_id in [1, 2, 3] {
+            let flow = sample_flow(flow_id);
+            storage.insert_flow(&flow).expect("insert flow");
+            storage
+                .append_websocket_messages(
+                    WebSocketFlowKey::from(&flow.summary),
+                    std::slice::from_ref(&message),
+                )
+                .expect("append message");
+        }
+
+        assert!(storage.delete_flow(FlowId(2)).expect("delete flow"));
+        assert_eq!(count_searchable_messages(&storage), 2);
+        assert_eq!(search_flow_ids(&storage, "needle"), vec![3, 1]);
+        let deleted_key = WebSocketFlowKey::from(&sample_flow(2).summary);
+        assert!(storage
+            .append_websocket_messages(deleted_key, std::slice::from_ref(&message))
+            .expect("append to deleted flow")
+            .is_none());
+
+        let mut reused_id = WebSocketFlowKey::from(&sample_flow(1).summary);
+        reused_id.started_at_ms += 1;
+        assert!(storage
+            .append_websocket_messages(reused_id, &[message])
+            .expect("append to a different flow with the same id")
+            .is_none());
+
+        storage.clear_history().expect("clear history");
+        assert_eq!(count_searchable_messages(&storage), 0);
+        assert!(storage
+            .list_websocket_messages(FlowId(1), None)
+            .expect("list messages")
+            .messages
+            .is_empty());
+    }
+
+    #[test]
+    fn sessions_carry_websocket_messages_and_older_sessions_still_import() {
+        let session_path = temp_file_path("mandar-websocket-session", "mandar");
+        let source = Storage::open_in_memory().expect("open source");
+        let flow = sample_flow(1);
+        source.insert_flow(&flow).expect("insert flow");
+        source
+            .append_websocket_messages(
+                WebSocketFlowKey::from(&flow.summary),
+                &[websocket_message(
+                    WebSocketSender::Client,
+                    WebSocketMessageKind::Text,
+                    b"needle",
+                )],
+            )
+            .expect("append message");
+        source.export_session(&session_path).expect("export");
+
+        let target = Storage::open_in_memory().expect("open target");
+        target.import_session(&session_path).expect("import");
+        assert_eq!(search_flow_ids(&target, "needle"), vec![1]);
+        assert_eq!(
+            target
+                .list_websocket_messages(FlowId(1), None)
+                .expect("imported messages"),
+            source
+                .list_websocket_messages(FlowId(1), None)
+                .expect("source messages")
+        );
+
+        Connection::open(&session_path)
+            .expect("open session")
+            .execute_batch("DROP TABLE websocket_messages; DROP TABLE websocket_messages_fts;")
+            .expect("make the session look like an older one");
+        target.import_session(&session_path).expect("import older");
+        assert_eq!(target.count_flows().expect("count flows"), 1);
+        assert!(search_flow_ids(&target, "needle").is_empty());
+
+        let _ = std::fs::remove_file(&session_path);
     }
 
     #[test]

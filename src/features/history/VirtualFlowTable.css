@@ -1,5 +1,6 @@
 .flow-table {
   --flow-columns: 72px minmax(130px, 1.1fr) 76px minmax(112px, 2fr) 72px 76px 76px 74px;
+  --flow-min-width: 708px;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -30,7 +31,7 @@
   display: grid;
   grid-template-columns: var(--flow-columns);
   flex-shrink: 0;
-  min-width: 708px;
+  min-width: var(--flow-min-width);
   height: 28px;
   padding: 0 10px;
   background: var(--bg-primary);
@@ -44,7 +45,7 @@
   position: relative;
   flex-shrink: 0;
   width: 100%;
-  min-width: 708px;
+  min-width: var(--flow-min-width);
 }
 
 .flow-table__row {
