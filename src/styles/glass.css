@@ -17,6 +17,7 @@
     inset 0 -1px 2px rgba(0, 0, 0, 0.1);
   --lens-shadow: 0 1px 5px rgba(0, 0, 0, 0.16);
   --frost-bg: rgba(255, 255, 255, 0.6);
+  --frost-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06);
   --canvas-tint: 80%;
   --sidebar-tint: 44%;
   --glass-label-secondary: rgba(0, 0, 0, 0.64);
@@ -31,6 +32,7 @@
   --lens-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
   --glass-label-secondary: rgba(255, 255, 255, 0.68);
   --frost-bg: rgba(74, 73, 72, 0.62);
+  --frost-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -42,6 +44,7 @@
     --lens-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
     --glass-label-secondary: rgba(255, 255, 255, 0.68);
     --frost-bg: rgba(74, 73, 72, 0.62);
+    --frost-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.2);
   }
 }
 
@@ -69,7 +72,7 @@
   background: var(--frost-bg);
   -webkit-backdrop-filter: blur(14px) saturate(1.6);
   backdrop-filter: blur(14px) saturate(1.6);
-  box-shadow: var(--lens-rim), var(--shadow-popover);
+  box-shadow: var(--lens-rim), var(--frost-shadow);
 }
 
 /* The see-through header cannot hide rows scrolling under it, so the rows are cut off at its edge. */

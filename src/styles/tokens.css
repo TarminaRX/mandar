@@ -58,7 +58,7 @@
 
   --material-popover-bg: #fbfaf9;
   --material-popover-rim: 0 0 0 1px rgba(0, 0, 0, 0.07);
-  --shadow-popover: 0 10px 30px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-popover: 0 4px 14px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
 
   --diff-added-bg: rgba(58, 115, 70, 0.13);
   --diff-removed-bg: rgba(200, 55, 45, 0.11);
@@ -125,7 +125,7 @@
 
   --material-popover-bg: #383533;
   --material-popover-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
-  --shadow-popover: 0 12px 34px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.2);
+  --shadow-popover: 0 4px 14px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.1);
 
   --diff-added-bg: rgba(163, 196, 160, 0.14);
   --diff-removed-bg: rgba(240, 133, 123, 0.14);
@@ -193,7 +193,7 @@
 
     --material-popover-bg: #383533;
     --material-popover-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
-    --shadow-popover: 0 12px 34px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.2);
+    --shadow-popover: 0 4px 14px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.1);
 
     --diff-added-bg: rgba(163, 196, 160, 0.14);
     --diff-removed-bg: rgba(240, 133, 123, 0.14);
