@@ -33,7 +33,7 @@ interface NavigationItem {
 const NAVIGATION_ITEMS: readonly NavigationItem[] = [
   { view: "intercept", label: "Intercept", icon: "intercept", activeIcon: "interceptSolid" },
   { view: "history", label: "History", icon: "history", activeIcon: "historySolid" },
-  { view: "rules", label: "Rules", icon: "rules", activeIcon: "rulesSolid" },
+  { view: "rules", label: "Rules", icon: "rules", activeIcon: "rules" },
   { view: "settings", label: "Settings", icon: "settings", activeIcon: "settingsSolid" },
 ];
 

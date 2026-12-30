@@ -63,7 +63,7 @@ export function SearchField({
           disabled={disabled}
           onClick={handleClear}
         >
-          <Icon name="close" />
+          <Icon name="clear" />
         </button>
       ) : null}
     </div>

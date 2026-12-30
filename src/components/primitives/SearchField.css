@@ -17,8 +17,7 @@
   width: 16px;
   height: 16px;
   border-radius: var(--radius-capsule);
-  background: var(--fill-secondary);
-  color: var(--label-primary);
+  color: var(--label-secondary);
 }
 
 .search-field__clear:focus-visible {

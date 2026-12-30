@@ -1,80 +1,48 @@
 import type { ReactElement } from "react";
+import { SYMBOL_OUTLINES } from "./symbolOutlines";
 
 interface Glyph {
   readonly canvas: number;
-  readonly strokeWidth: number;
   readonly shape: ReactElement;
 }
 
-function lineGlyph(canvas: number, strokeWidth: number, shape: ReactElement): Glyph {
-  return { canvas, strokeWidth, shape };
-}
-
-function solidGlyph(canvas: number, pathData: string): Glyph {
-  return {
-    canvas,
-    strokeWidth: 0,
-    shape: <path d={pathData} fill="currentColor" fillRule="evenodd" stroke="none" />,
-  };
-}
-
-// One canvas unit is one display pixel, so strokes stay sharp on 1x displays. See ICONS.md.
-const GLYPHS = {
-  intercept: lineGlyph(20, 1.5, <path d="M6.09 2.41A2.25 2.25 0 0 1 7.68 1.75L12.32 1.75A2.25 2.25 0 0 1 13.91 2.41L17.59 6.09A2.25 2.25 0 0 1 18.25 7.68L18.25 12.32A2.25 2.25 0 0 1 17.59 13.91L13.91 17.59A2.25 2.25 0 0 1 12.32 18.25L7.68 18.25A2.25 2.25 0 0 1 6.09 17.59L2.41 13.91A2.25 2.25 0 0 1 1.75 12.32L1.75 7.68A2.25 2.25 0 0 1 2.41 6.09ZM8 7.5v5M12 7.5v5" />),
-  interceptSolid: solidGlyph(20, "M5.69 1.81A2.75 2.75 0 0 1 7.64 1L12.36 1A2.75 2.75 0 0 1 14.31 1.81L18.19 5.69A2.75 2.75 0 0 1 19 7.64L19 12.36A2.75 2.75 0 0 1 18.19 14.31L14.31 18.19A2.75 2.75 0 0 1 12.36 19L7.64 19A2.75 2.75 0 0 1 5.69 18.19L1.81 14.31A2.75 2.75 0 0 1 1 12.36L1 7.64A2.75 2.75 0 0 1 1.81 5.69ZM7 7.5a1 1 0 0 1 2 0V12.5a1 1 0 0 1 -2 0ZM11 7.5a1 1 0 0 1 2 0V12.5a1 1 0 0 1 -2 0Z"),
-  interceptLarge: solidGlyph(40, "M11.54 3.46A5 5 0 0 1 15.07 2L24.93 2A5 5 0 0 1 28.46 3.46L36.54 11.54A5 5 0 0 1 38 15.07L38 24.93A5 5 0 0 1 36.54 28.46L28.46 36.54A5 5 0 0 1 24.93 38L15.07 38A5 5 0 0 1 11.54 36.54L3.46 28.46A5 5 0 0 1 2 24.93L2 15.07A5 5 0 0 1 3.46 11.54ZM14.25 15a1.75 1.75 0 0 1 3.5 0V25a1.75 1.75 0 0 1 -3.5 0ZM22.25 15a1.75 1.75 0 0 1 3.5 0V25a1.75 1.75 0 0 1 -3.5 0Z"),
-  history: lineGlyph(
-    20,
-    1.5,
-    <>
-      <circle cx="10" cy="10" r="8.25" />
-      <path d="M10 5.75v4.25l2.75 1.75" />
-    </>,
-  ),
-  historySolid: solidGlyph(20, "M1 10a9 9 0 1 0 18 0a9 9 0 1 0 -18 0ZM9.15 5.5a.85 .85 0 0 1 1.7 0V9.55L13.2 11.05a.85 .85 0 0 1-.9 1.45L9.55 10.72A.85 .85 0 0 1 9.15 10Z"),
-  historyLarge: solidGlyph(40, "M2 20a18 18 0 1 0 36 0a18 18 0 1 0 -36 0ZM18.35 10.5a1.65 1.65 0 0 1 3.3 0V19.1L27.4 22.95a1.65 1.65 0 0 1-1.84 2.74L19.08 21.37A1.65 1.65 0 0 1 18.35 20Z"),
-  rules: lineGlyph(20, 1.5, <path d="M5 1.75H15a3.25 3.25 0 0 1 0 6.5H5a3.25 3.25 0 0 1 0 -6.5ZM15 1.75a3.25 3.25 0 0 0 0 6.5M5 11.75H15a3.25 3.25 0 0 1 0 6.5H5a3.25 3.25 0 0 1 0 -6.5ZM5 11.75a3.25 3.25 0 0 1 0 6.5" />),
-  rulesSolid: solidGlyph(20, "M5 1H15a4 4 0 0 1 0 8H5a4 4 0 0 1 0 -8ZM12.75 5a2.25 2.25 0 1 0 4.5 0a2.25 2.25 0 1 0 -4.5 0ZM5 11H15a4 4 0 0 1 0 8H5a4 4 0 0 1 0 -8ZM2.75 15a2.25 2.25 0 1 0 4.5 0a2.25 2.25 0 1 0 -4.5 0Z"),
-  rulesLarge: solidGlyph(40, "M9.5 3H30.5a7.5 7.5 0 0 1 0 15H9.5a7.5 7.5 0 0 1 0 -15ZM26 10.5a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0ZM9.5 22H30.5a7.5 7.5 0 0 1 0 15H9.5a7.5 7.5 0 0 1 0 -15ZM5 29.5a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0Z"),
-  settings: lineGlyph(
-    20,
-    1.5,
-    <>
-      <path d="M11.25,2.12c0.46,0.57 0.27,1.3 1.02,1.64c0.34,0.15 0.77,0.39 1.15,0.32c0.8,-0.16 1.24,-0.86 2.03,-0.23c0.39,0.31 1.01,0.84 1.01,1.38c0.01,0.51 -0.44,0.88 -0.54,1.36c-0.07,0.37 0.15,0.77 0.29,1.1c0.1,0.24 0.22,0.47 0.46,0.6c0.43,0.23 1.08,0.2 1.37,0.67c0.29,0.47 0.24,1.33 0.11,1.84c-0.18,0.71 -0.94,0.65 -1.48,0.94c-0.37,0.2 -0.52,0.71 -0.66,1.08c-0.29,0.77 0.36,1.16 0.44,1.88c0.04,0.4 -0.28,0.75 -0.53,1.03c-0.27,0.29 -0.64,0.68 -1.06,0.74c-0.5,0.07 -0.91,-0.37 -1.36,-0.51c-0.41,-0.12 -0.86,0.13 -1.23,0.3c-0.75,0.34 -0.57,1.07 -1.02,1.64c-0.28,0.35 -0.84,0.35 -1.25,0.35c-0.41,0 -0.97,0 -1.25,-0.35c-0.46,-0.57 -0.27,-1.3 -1.02,-1.64c-0.36,-0.16 -0.82,-0.42 -1.23,-0.3c-0.45,0.14 -0.86,0.57 -1.36,0.51c-0.42,-0.05 -0.78,-0.45 -1.06,-0.74c-0.26,-0.27 -0.58,-0.62 -0.53,-1.03c0.08,-0.73 0.73,-1.12 0.44,-1.88c-0.13,-0.35 -0.26,-0.82 -0.59,-1.04c-0.68,-0.45 -1.48,-0.27 -1.6,-1.27c-0.06,-0.49 -0.12,-1.3 0.26,-1.69c0.36,-0.36 0.93,-0.31 1.34,-0.58c0.31,-0.21 0.44,-0.65 0.57,-0.98c0.1,-0.24 0.17,-0.49 0.1,-0.75c-0.14,-0.47 -0.62,-0.91 -0.49,-1.44c0.13,-0.54 0.77,-1.11 1.23,-1.38c0.63,-0.37 1.12,0.2 1.71,0.38c0.41,0.12 0.86,-0.13 1.23,-0.3c0.75,-0.34 0.57,-1.07 1.02,-1.64c0.28,-0.35 2.2,-0.37 2.5,0z" />
-      <circle cx="10" cy="10" r="2.75" />
-    </>,
-  ),
-  settingsSolid: solidGlyph(20, "M11.36,1.39c0.32,0.38 0.3,0.93 0.59,1.32c0.14,0.19 0.35,0.3 0.56,0.39c0.37,0.16 0.84,0.43 1.26,0.36c0.51,-0.08 0.91,-0.54 1.45,-0.52c0.27,0.01 0.51,0.17 0.72,0.34c0.42,0.34 1.09,0.91 1.11,1.5c0.02,0.5 -0.38,0.9 -0.5,1.36c-0.12,0.45 0.17,0.95 0.35,1.35c0.12,0.28 0.27,0.52 0.55,0.65c0.44,0.21 1.06,0.24 1.33,0.7c0.3,0.53 0.25,1.44 0.11,2.01c-0.2,0.81 -1.05,0.69 -1.61,1.1c-0.36,0.26 -0.51,0.82 -0.66,1.21c-0.29,0.78 0.36,1.22 0.42,1.96c0.03,0.41 -0.28,0.77 -0.54,1.05c-0.31,0.33 -0.73,0.79 -1.2,0.87c-0.53,0.08 -0.96,-0.37 -1.45,-0.49c-0.46,-0.12 -1,0.18 -1.41,0.37c-0.76,0.35 -0.6,1.12 -1.09,1.69c-0.32,0.37 -0.92,0.37 -1.36,0.37c-0.45,0 -1.05,0 -1.36,-0.37c-0.48,-0.57 -0.33,-1.34 -1.09,-1.69c-0.41,-0.19 -0.95,-0.49 -1.41,-0.37c-0.49,0.13 -0.92,0.58 -1.45,0.49c-0.47,-0.07 -0.89,-0.53 -1.2,-0.87c-0.26,-0.28 -0.58,-0.64 -0.54,-1.05c0.06,-0.74 0.71,-1.18 0.42,-1.96c-0.15,-0.39 -0.3,-0.96 -0.66,-1.21c-0.56,-0.4 -1.41,-0.29 -1.61,-1.1c-0.14,-0.57 -0.19,-1.49 0.11,-2.01c0.27,-0.47 0.89,-0.49 1.33,-0.7c0.28,-0.14 0.43,-0.38 0.55,-0.65c0.18,-0.4 0.46,-0.9 0.35,-1.35c-0.12,-0.46 -0.52,-0.86 -0.5,-1.36c0.02,-0.59 0.69,-1.16 1.11,-1.5c0.21,-0.17 0.45,-0.33 0.72,-0.34c0.54,-0.02 0.94,0.44 1.45,0.52c0.42,0.07 0.89,-0.2 1.26,-0.36c0.21,-0.09 0.42,-0.2 0.56,-0.39c0.28,-0.4 0.27,-0.95 0.59,-1.32c0.32,-0.37 2.4,-0.39 2.73,0zM7.5 10a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z"),
-  sidebar: lineGlyph(
-    20,
-    1.5,
-    <>
-      <rect x="1.75" y="3.75" width="16.5" height="12.5" rx="3.25" />
-      <path d="M7.25 3.75v12.5" />
-    </>,
-  ),
-  sidebarSolid: solidGlyph(20, "M5 3H15a4 4 0 0 1 4 4V13a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4ZM8 4.5V15.5H15a2.5 2.5 0 0 0 2.5-2.5V7a2.5 2.5 0 0 0-2.5-2.5Z"),
-  filter: lineGlyph(20, 1.5, <path d="M2.75 5.25h14.5M5.25 10.25h9.5M7.75 15.25h4.5" />),
-  ellipsis: solidGlyph(20, "M2.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0ZM8.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0ZM14.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0Z"),
-  plus: lineGlyph(20, 1.5, <path d="M10 3v14M3 10h14" />),
-  plusSmall: lineGlyph(16, 1.5, <path d="M8 3.5v9M3.5 8h9" />),
-  minus: lineGlyph(16, 1.5, <path d="M3.5 8h9" />),
-  search: lineGlyph(
-    16,
-    1.5,
-    <>
-      <circle cx="6.75" cy="6.75" r="5" />
-      <path d="M10.5 10.5L14.25 14.25" />
-    </>,
-  ),
-  close: lineGlyph(12, 1.5, <path d="M3 3l6 6M9 3L3 9" />),
-  pencil: solidGlyph(12, "M6.7 3.1L8.9 5.3 4.2 10Q4 10.2 3.75 10.27L1.6 10.85Q1.05 11 1.2 10.45L1.78 8.3Q1.85 8.05 2.05 7.85ZM7.6 2.2L8.4 1.4Q9.35 .5 10.4 1.55Q11.5 2.65 10.6 3.6L9.8 4.4Z"),
-  check: lineGlyph(12, 1.75, <path d="M2 6.5L4.75 9.25 10 3" />),
-  chevronRight: lineGlyph(12, 1.75, <path d="M4 2l4 4-4 4" />),
-  chevronsUpDown: lineGlyph(12, 1.5, <path d="M3.5 4.25L6 1.75 8.5 4.25M3.5 7.75L6 10.25 8.5 7.75" />),
+const SIDEBAR_GLYPHS = {
+  sidebar: {
+    canvas: 20,
+    shape: (
+      <g fill="none" stroke="currentColor" strokeWidth={1.5}>
+        <rect x="1.75" y="3.75" width="16.5" height="12.5" rx="3.25" />
+        <path d="M7.25 3.75v12.5" />
+      </g>
+    ),
+  },
+  sidebarSolid: {
+    canvas: 20,
+    shape: (
+      <path
+        d="M5 3H15a4 4 0 0 1 4 4V13a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4ZM8 4.5V15.5H15a2.5 2.5 0 0 0 2.5-2.5V7a2.5 2.5 0 0 0-2.5-2.5Z"
+        fillRule="evenodd"
+      />
+    ),
+  },
 } as const satisfies Record<string, Glyph>;
 
-export type IconName = keyof typeof GLYPHS;
+type SidebarGlyphName = keyof typeof SIDEBAR_GLYPHS;
+type SymbolName = keyof typeof SYMBOL_OUTLINES;
+
+export type IconName = SidebarGlyphName | SymbolName;
+
+function isSidebarGlyphName(name: IconName): name is SidebarGlyphName {
+  return name === "sidebar" || name === "sidebarSolid";
+}
+
+function resolveGlyph(name: IconName): Glyph {
+  if (isSidebarGlyphName(name)) {
+    return SIDEBAR_GLYPHS[name];
+  }
+  const outline = SYMBOL_OUTLINES[name];
+  return { canvas: outline.canvas, shape: <path d={outline.pathData} /> };
+}
 
 export interface IconProps {
   readonly name: IconName;
@@ -82,18 +50,14 @@ export interface IconProps {
 }
 
 export function Icon({ name, className }: IconProps): ReactElement {
-  const glyph = GLYPHS[name];
+  const glyph = resolveGlyph(name);
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       width={glyph.canvas}
       height={glyph.canvas}
       viewBox={`0 0 ${glyph.canvas} ${glyph.canvas}`}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={glyph.strokeWidth}
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      fill="currentColor"
       aria-hidden="true"
       focusable="false"
       className={className}

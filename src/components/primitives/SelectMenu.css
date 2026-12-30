@@ -55,7 +55,7 @@
 
 .select-menu--plain .select-menu__indicator {
   /* Cancels the chevrons' empty canvas so they end on the trailing line. */
-  margin-right: -3px;
+  margin-right: -2px;
 }
 
 .select-menu--plain .select-menu__value {

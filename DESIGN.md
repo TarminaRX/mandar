@@ -93,7 +93,7 @@ Added 2026-12-30:
 
 ### Icons
 
-Bare, single-color icons in the text color: outline by default, solid when their view is open. No colored tiles. Each is drawn at the exact size it is shown. `ICONS.md` holds the drawing rules.
+Official SF Symbols in the text color: outline by default, filled when their view is open. No colored tiles. Only the sidebar button is custom. `ICONS.md` lists the symbols and how to add one.
 
 ## 5. Mandatory Guardrails (`AGENTS.md`)
 
