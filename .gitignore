@@ -13,6 +13,7 @@
 .env
 .env.*
 !.env.example
+AGENTS.md
 
 # Logs & caches
 *.log
