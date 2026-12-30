@@ -19,12 +19,12 @@ elif command -v uvx >/dev/null 2>&1; then
 fi
 
 if [ "${#subset_cmd[@]}" -gt 0 ]; then
-  for font in dist/assets/GeistMonoNerdFontMono-*.woff2; do
+  for font in dist/assets/IoskeleyMono-*.woff2; do
     [ -f "$font" ] || continue
     before_bytes=$(stat -f%z "$font")
     tmp_font="${font}.subset.woff2"
     # Keep all standard Unicode text, punctuation, math, box drawing, and OpenType features;
-    # strip only unused Nerd Font Private Use Area icons (U+E000-F8FF, U+F0000-FFFFD).
+    # strip only unused Private Use Area glyphs (U+E000-F8FF, U+F0000-FFFFD).
     "${subset_cmd[@]}" "$font" \
       --unicodes="U+0000-DFFF,U+F900-FFFF" \
       --flavor=woff2 \

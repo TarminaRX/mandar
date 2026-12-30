@@ -41,6 +41,60 @@
   user-select: none;
 }
 
+.flow-table__header .flow-table__header-cell {
+  position: relative;
+  overflow: visible;
+}
+
+.flow-table__header-cell.flow-table__cell--id {
+  display: block;
+}
+
+.flow-table__header-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-table__resize-handle {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  z-index: 1;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.flow-table__resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 4px;
+  width: 1px;
+  background: transparent;
+  transition: background-color var(--motion-fast);
+}
+
+.flow-table__resize-handle:hover::after,
+.flow-table__resize-handle:focus-visible::after,
+.flow-table__resize-handle.is-active::after {
+  background: var(--accent-blue);
+}
+
+.flow-table__resize-handle:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.flow-table--resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
 .flow-table__body {
   position: relative;
   flex-shrink: 0;

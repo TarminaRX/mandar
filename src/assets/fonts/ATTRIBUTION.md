@@ -11,11 +11,11 @@
 
 The `ImageFutureWeb-*.woff2` files in this directory are copied from the local design-reference library for local desktop UI rendering. Before any public or commercial release or redistribution, verify and comply with the official foundry EULA linked above.
 
-# Font Attribution: GeistMono Nerd Font Mono
+# Font Attribution: Ioskeley Mono
 
-- Font family: GeistMono Nerd Font Mono (Geist Mono 1.700, Nerd Fonts 3.5.1)
-- Copyright: 2023 Vercel, made in collaboration with basement.studio
-- License: SIL Open Font License 1.1 (`GeistMonoNerdFontMono-LICENSE.txt`)
-- Source: https://github.com/ryanoasis/nerd-fonts
+- Font family: Ioskeley Mono (Standard, v2.2.0)
+- Copyright: 2015-2026 Renzhi Li (Iosevka); 2025 Ahmed Hatem (Ioskeley Mono)
+- License: SIL Open Font License 1.1 (`IoskeleyMono-LICENSE.txt`)
+- Source: https://github.com/ahatem/IoskeleyMono
 
-The `GeistMonoNerdFontMono-*.woff2` files are the original fonts converted to WOFF2 with every glyph kept.
+The `IoskeleyMono-*.woff2` files are copied from the `IoskeleyMono-Web-Full.zip` release (full desktop glyph repertoire in WOFF2).

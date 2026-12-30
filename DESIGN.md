@@ -6,7 +6,7 @@ This document defines the visual language, exact macOS design tokens, and fronte
 
 If Apple built a lightweight local MITM proxy for macOS, it would feel calm, crisp, tactile, and indistinguishable from a first-party macOS utility:
 
-- **Native macOS typography**: Authentic `SF Pro` (`-apple-system, "SF Pro Text", "SF Pro Display"`) for all UI chrome and the bundled `GeistMono Nerd Font Mono` for HTTP wire text, headers, URLs, fingerprints, and tabular metrics.
+- **Native macOS typography**: Authentic `SF Pro` (`-apple-system, "SF Pro Text", "SF Pro Display"`) for all UI chrome and the bundled `Ioskeley Mono` for HTTP wire text, headers, URLs, fingerprints, and tabular metrics.
 - **Warm graphite, measured from System Settings**: Dark canvas `#252322`, sidebar `#2B2624`, grouped rows `#2C2A29`. Light canvas `#FFFFFF`, sidebar `#F1EFED`, grouped rows `#F4F3F2`.
 - **Flat controls, glass toolbar**: Buttons, popups, fields and segments are flat fills with no outline, gradient or drop shadow. Only toolbar controls get the glass capsule and its hairline rim.
 - **One blue per job**: Accent blue marks switches, an active filter, the default button and the focused selection. Nothing else.
@@ -16,9 +16,9 @@ If Apple built a lightweight local MITM proxy for macOS, it would feel calm, cri
 - **Say it once**: No label repeats what the title, list or value already shows. Descriptions appear only where a setting has a consequence.
 - **Zero visual slop**: No stacked card dashboards, no callout cards, no colored dot status indicators, no pill soup around HTTP methods/statuses, no redundant borders, and no emdashes.
 
-## 2. Typography System (`SF Pro` & `GeistMono Nerd Font Mono`)
+## 2. Typography System (`SF Pro` & `Ioskeley Mono`)
 
-`SF Pro` comes from macOS. `GeistMono Nerd Font Mono` ships with the app as Regular, Italic and Bold (`src/assets/fonts/`, SIL Open Font License), with `SF Mono` as the fallback.
+`SF Pro` comes from macOS. `Ioskeley Mono` ships with the app as Regular, Italic and Bold (`src/assets/fonts/`, SIL Open Font License), with `SF Mono` as the fallback.
 
 Code is colored by Shiki inside CodeMirror 6 (`shikiHighlighter.ts`). Its theme points at the `--syntax-*` tokens, so colors follow light and dark mode. Only text near the screen is colored, which keeps large bodies fast.
 
@@ -26,7 +26,7 @@ Code is colored by Shiki inside CodeMirror 6 (`shikiHighlighter.ts`). Its theme 
 :root {
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", system-ui, sans-serif;
-  --font-mono: "GeistMono Nerd Font Mono", "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+  --font-mono: "Ioskeley Mono", "SF Mono", ui-monospace, Menlo, Monaco, monospace;
 }
 ```
 
@@ -115,7 +115,7 @@ Official SF Symbols in the text color: outline by default, filled when their vie
 
 ## 5. Mandatory Guardrails (`AGENTS.md`)
 
-- Never use banned fonts (`Inter`, `Roboto`, `Geist`, etc.). Use native macOS `SF Pro`, and `GeistMono Nerd Font Mono` for code only.
+- Never use banned fonts (`Inter`, `Roboto`, `Geist`, etc.). Use native macOS `SF Pro`, and `Ioskeley Mono` for code only.
 - Never use dot status indicators or circles inside pills/tabs/labels.
 - Never use callout cards or shadow-heavy rounded card grids.
 - Never abuse separators or draw borders around table cells.

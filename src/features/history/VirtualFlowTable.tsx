@@ -1,9 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  useEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type UIEvent,
 } from "react";
@@ -34,9 +37,54 @@ export interface VirtualFlowTableProps {
   ) => void;
 }
 
+interface FlowColumn {
+  readonly key: string;
+  readonly label: string;
+  readonly ariaLabel: string;
+  readonly minWidth: number;
+  readonly className?: string;
+}
+
+const FLOW_COLUMNS: readonly FlowColumn[] = [
+  {
+    key: "id",
+    label: "#",
+    ariaLabel: "ID",
+    minWidth: 64,
+    className: "flow-table__cell--id",
+  },
+  { key: "host", label: "Host", ariaLabel: "Host", minWidth: 80 },
+  { key: "method", label: "Method", ariaLabel: "Method", minWidth: 64 },
+  { key: "path", label: "Path", ariaLabel: "Path", minWidth: 80 },
+  { key: "status", label: "Status", ariaLabel: "Status", minWidth: 56 },
+  { key: "type", label: "Type", ariaLabel: "Type", minWidth: 56 },
+  {
+    key: "size",
+    label: "Size",
+    ariaLabel: "Size",
+    minWidth: 56,
+    className: "flow-table__cell--numeric",
+  },
+  {
+    key: "time",
+    label: "Time",
+    ariaLabel: "Time",
+    minWidth: 56,
+    className: "flow-table__cell--numeric",
+  },
+];
+
 const ROW_HEIGHT = 24;
 const HEADER_HEIGHT = 28;
 const OVERSCAN = 12;
+const MAX_COLUMN_WIDTH = 1200;
+const COLUMN_RESIZE_KEYBOARD_STEP = 8;
+const COLUMN_RESIZE_KEYBOARD_LARGE_STEP = 32;
+const TABLE_HORIZONTAL_PADDING = 20;
+
+function clampColumnWidth(width: number, minWidth: number): number {
+  return Math.min(MAX_COLUMN_WIDTH, Math.max(minWidth, width));
+}
 
 function formatFlowStatus(flow: FlowSummary): string {
   if (flow.status !== null) {
@@ -92,6 +140,16 @@ export function VirtualFlowTable({
   onOpenContextMenu,
 }: VirtualFlowTableProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const headerCellRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+  const [columnWidths, setColumnWidths] = useState<readonly number[] | null>(null);
+  const [resizingColumn, setResizingColumn] = useState<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
 
   const rowVirtualizer = useVirtualizer({
     count: flows.length,
@@ -138,8 +196,132 @@ export function VirtualFlowTable({
     rowVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
   }
 
+  function measureColumnWidths(): number[] {
+    return FLOW_COLUMNS.map((column, index) => {
+      const measuredWidth =
+        headerCellRefs.current[index]?.getBoundingClientRect().width ?? 0;
+      return measuredWidth > 0 ? Math.round(measuredWidth) : column.minWidth;
+    });
+  }
+
+  function handleColumnResizePointerDown(
+    columnIndex: number,
+    event: ReactPointerEvent<HTMLDivElement>,
+  ): void {
+    if (event.button !== 0) {
+      return;
+    }
+
+    const column = FLOW_COLUMNS[columnIndex];
+    if (column === undefined) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const minWidth = column.minWidth;
+    const startWidths = columnWidths ?? measureColumnWidths();
+    const startWidth = startWidths[columnIndex] ?? minWidth;
+    const startX = event.clientX;
+
+    if (columnWidths === null) {
+      setColumnWidths(startWidths);
+    }
+
+    resizeCleanupRef.current?.();
+    setResizingColumn(columnIndex);
+
+    const previousBodyCursor = document.body.style.cursor;
+    document.body.style.cursor = "col-resize";
+
+    function handlePointerMove(moveEvent: PointerEvent): void {
+      const deltaX = moveEvent.clientX - startX;
+      const nextWidth = Math.round(clampColumnWidth(startWidth + deltaX, minWidth));
+
+      setColumnWidths((currentWidths) => {
+        const baseWidths = currentWidths ?? startWidths;
+        if ((baseWidths[columnIndex] ?? startWidth) === nextWidth) {
+          return baseWidths;
+        }
+
+        const updatedWidths = [...baseWidths];
+        updatedWidths[columnIndex] = nextWidth;
+        return updatedWidths;
+      });
+    }
+
+    function cleanup(): void {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      document.body.style.cursor = previousBodyCursor;
+      setResizingColumn(null);
+      resizeCleanupRef.current = null;
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
+    resizeCleanupRef.current = cleanup;
+  }
+
+  function handleColumnResizeKeyDown(
+    columnIndex: number,
+    event: KeyboardEvent<HTMLDivElement>,
+  ): void {
+    const column = FLOW_COLUMNS[columnIndex];
+    if (column === undefined) {
+      return;
+    }
+
+    const step = event.shiftKey
+      ? COLUMN_RESIZE_KEYBOARD_LARGE_STEP
+      : COLUMN_RESIZE_KEYBOARD_STEP;
+    let delta = 0;
+    if (event.key === "ArrowLeft") {
+      delta = -step;
+    } else if (event.key === "ArrowRight") {
+      delta = step;
+    } else {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    setColumnWidths((currentWidths) => {
+      const widths = currentWidths ?? measureColumnWidths();
+      const startWidth = widths[columnIndex] ?? column.minWidth;
+      const nextWidth = clampColumnWidth(startWidth + delta, column.minWidth);
+      if (nextWidth === widths[columnIndex]) {
+        return widths;
+      }
+
+      const updatedWidths = [...widths];
+      updatedWidths[columnIndex] = nextWidth;
+      return updatedWidths;
+    });
+  }
+
+  const tableStyle: CSSProperties | undefined =
+    columnWidths === null
+      ? undefined
+      : ({
+          "--flow-columns": `${columnWidths
+            .map((width) => `${width}px`)
+            .join(" ")} minmax(0, 1fr)`,
+          "--flow-min-width": `${columnWidths.reduce((total, width) => total + width, 0) + TABLE_HORIZONTAL_PADDING}px`,
+        } as CSSProperties);
+
   return (
-    <div className="flow-table">
+    <div
+      className={classNames(
+        "flow-table",
+        resizingColumn !== null && "flow-table--resizing",
+      )}
+      style={tableStyle}
+    >
       <div
         ref={scrollRef}
         className="flow-table__scroll"
@@ -152,30 +334,37 @@ export function VirtualFlowTable({
         onScroll={handleScroll}
       >
         <div className="flow-table__header" role="row" aria-rowindex={1}>
-          <div role="columnheader" className="flow-table__cell flow-table__cell--id">
-            #
-          </div>
-          <div role="columnheader" className="flow-table__cell">
-            Host
-          </div>
-          <div role="columnheader" className="flow-table__cell">
-            Method
-          </div>
-          <div role="columnheader" className="flow-table__cell">
-            Path
-          </div>
-          <div role="columnheader" className="flow-table__cell">
-            Status
-          </div>
-          <div role="columnheader" className="flow-table__cell">
-            Type
-          </div>
-          <div role="columnheader" className="flow-table__cell flow-table__cell--numeric">
-            Size
-          </div>
-          <div role="columnheader" className="flow-table__cell flow-table__cell--numeric">
-            Time
-          </div>
+          {FLOW_COLUMNS.map((column, index) => (
+            <div
+              key={column.key}
+              ref={(node) => {
+                headerCellRefs.current[index] = node;
+              }}
+              role="columnheader"
+              className={classNames(
+                "flow-table__cell",
+                "flow-table__header-cell",
+                column.className,
+              )}
+            >
+              <span className="flow-table__header-label">{column.label}</span>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={`Resize ${column.ariaLabel} column`}
+                aria-valuemin={column.minWidth}
+                aria-valuemax={MAX_COLUMN_WIDTH}
+                aria-valuenow={columnWidths?.[index]}
+                tabIndex={0}
+                className={classNames(
+                  "flow-table__resize-handle",
+                  resizingColumn === index && "is-active",
+                )}
+                onPointerDown={(event) => handleColumnResizePointerDown(index, event)}
+                onKeyDown={(event) => handleColumnResizeKeyDown(index, event)}
+              />
+            </div>
+          ))}
         </div>
 
         {flows.length === 0 ? (
