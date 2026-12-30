@@ -390,6 +390,24 @@ describe("formatCurlCommand", () => {
     );
   });
 
+  it("drops content-encoding because the body is sent decompressed", () => {
+    const command = formatCurlCommand(
+      buildFlowDetail({
+        requestOriginal: textSnapshot(
+          [
+            { name: "Content-Type", value: "application/json" },
+            { name: "Content-Encoding", value: "gzip" },
+          ],
+          '{"ok":true}',
+        ),
+      }),
+    );
+
+    expect(command).toBe(
+      "curl -X POST 'https://api.example.com/v1/items?a=1' -H 'Content-Type: application/json' --data-raw '{\"ok\":true}'",
+    );
+  });
+
   it("omits data flag when request body is empty or binary", () => {
     const detail = buildFlowDetail();
     const withoutBody: FlowDetail = {

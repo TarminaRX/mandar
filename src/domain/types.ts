@@ -71,6 +71,7 @@ export interface PendingIntercept {
   readonly bodyText: string | null;
   readonly bodyBase64: string;
   readonly isBinary: boolean;
+  readonly bodyTruncated: boolean;
 }
 
 export type InterceptDecision =

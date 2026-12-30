@@ -5,7 +5,10 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::codec::{decode_body, extract_content_encoding};
 use crate::error::ProxyError;
+
+const MAX_READABLE_BODY_DECODE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -115,12 +118,8 @@ pub struct FlowMessageSnapshot {
 
 impl FlowMessageSnapshot {
     pub fn from_parts(headers: Vec<HttpHeader>, raw_body: &[u8]) -> Self {
-        let is_binary = is_binary_body(raw_body);
-        let body_text = if is_binary {
-            None
-        } else {
-            std::str::from_utf8(raw_body).ok().map(str::to_owned)
-        };
+        let body_text = extract_readable_body_text(&headers, raw_body);
+        let is_binary = body_text.is_none();
         let body_base64 = BASE64_STANDARD.encode(raw_body);
 
         Self {
@@ -141,6 +140,22 @@ impl FlowMessageSnapshot {
             .decode(&self.body_base64)
             .map_err(|error| ProxyError::Validation(format!("invalid base64 body: {error}")))
     }
+}
+
+fn extract_readable_body_text(headers: &[HttpHeader], raw_body: &[u8]) -> Option<String> {
+    let content_encoding = extract_content_encoding(headers);
+    let decode_result = decode_body(content_encoding, raw_body, MAX_READABLE_BODY_DECODE_BYTES);
+    // Truncated captures and mislabeled bodies fail to decode, so judge their raw bytes instead.
+    let readable_body = match decode_result {
+        Ok(decoded_body) => decoded_body,
+        Err(_) => raw_body.to_vec(),
+    };
+
+    if is_binary_body(&readable_body) {
+        return None;
+    }
+
+    String::from_utf8(readable_body).ok()
 }
 
 pub fn is_binary_body(raw_body: &[u8]) -> bool {
@@ -176,6 +191,7 @@ pub struct PendingIntercept {
     pub body_text: Option<String>,
     pub body_base64: String,
     pub is_binary: bool,
+    pub body_truncated: bool,
 }
 
 impl PendingIntercept {
@@ -189,6 +205,7 @@ impl PendingIntercept {
         protocol: String,
         status: Option<u16>,
         snapshot: FlowMessageSnapshot,
+        body_truncated: bool,
     ) -> Self {
         Self {
             flow_id,
@@ -202,6 +219,7 @@ impl PendingIntercept {
             body_text: snapshot.body_text,
             body_base64: snapshot.body_base64,
             is_binary: snapshot.is_binary,
+            body_truncated,
         }
     }
 }
@@ -230,6 +248,24 @@ pub enum InterceptDecision {
         body_base64: Option<String>,
     },
     Drop,
+}
+
+impl InterceptDecision {
+    pub fn replaces_body(&self) -> bool {
+        match self {
+            Self::ForwardModified {
+                body_text,
+                body_base64,
+                ..
+            }
+            | Self::ForwardAndInterceptResponse {
+                body_text,
+                body_base64,
+                ..
+            } => body_text.is_some() || body_base64.is_some(),
+            Self::ForwardOriginal | Self::Drop => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -556,4 +592,86 @@ pub struct RuleTestResult {
     pub matched_rewrite_rule_ids: Vec<RuleId>,
     pub modified: bool,
     pub output: RuleTestMessage,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codec::encode_body;
+
+    const JSON_BODY: &str = r#"{"message":"hello mandar","items":[1,2,3]}"#;
+
+    fn encoding_header(content_encoding: &str) -> Vec<HttpHeader> {
+        vec![HttpHeader {
+            name: "content-encoding".to_owned(),
+            value: content_encoding.to_owned(),
+        }]
+    }
+
+    #[test]
+    fn compressed_text_is_readable_and_keeps_original_bytes() {
+        for content_encoding in ["gzip", "deflate", "br", "zstd", "gzip, br"] {
+            let compressed_body =
+                encode_body(Some(content_encoding), JSON_BODY.as_bytes()).expect("encode body");
+
+            let snapshot = FlowMessageSnapshot::from_parts(
+                encoding_header(content_encoding),
+                &compressed_body,
+            );
+
+            assert!(!snapshot.is_binary, "{content_encoding}");
+            assert_eq!(snapshot.body_text.as_deref(), Some(JSON_BODY));
+            assert_eq!(snapshot.size_bytes, compressed_body.len());
+            assert_eq!(snapshot.body_bytes().expect("body bytes"), compressed_body);
+        }
+    }
+
+    #[test]
+    fn compressed_binary_content_stays_binary() {
+        let image_bytes = [0x89_u8, b'P', b'N', b'G', 0, 0, 255];
+        let compressed_body = encode_body(Some("gzip"), &image_bytes).expect("encode body");
+
+        let snapshot = FlowMessageSnapshot::from_parts(encoding_header("gzip"), &compressed_body);
+
+        assert!(snapshot.is_binary);
+        assert_eq!(snapshot.body_text, None);
+    }
+
+    #[test]
+    fn truncated_compressed_body_stays_binary() {
+        for content_encoding in ["gzip", "deflate", "br", "zstd"] {
+            let compressed_body =
+                encode_body(Some(content_encoding), JSON_BODY.as_bytes()).expect("encode body");
+            let truncated_body = &compressed_body[..compressed_body.len() / 2];
+
+            let snapshot =
+                FlowMessageSnapshot::from_parts(encoding_header(content_encoding), truncated_body);
+
+            assert!(snapshot.is_binary, "{content_encoding}");
+            assert_eq!(snapshot.body_bytes().expect("body bytes"), truncated_body);
+        }
+    }
+
+    #[test]
+    fn plain_text_with_wrong_encoding_header_stays_readable() {
+        for content_encoding in ["gzip", "zstd", "made-up"] {
+            let snapshot = FlowMessageSnapshot::from_parts(
+                encoding_header(content_encoding),
+                JSON_BODY.as_bytes(),
+            );
+
+            assert!(!snapshot.is_binary, "{content_encoding}");
+            assert_eq!(snapshot.body_text.as_deref(), Some(JSON_BODY));
+        }
+    }
+
+    #[test]
+    fn empty_body_with_encoding_header_is_not_binary() {
+        for content_encoding in ["gzip", "deflate", "br", "zstd"] {
+            let snapshot = FlowMessageSnapshot::from_parts(encoding_header(content_encoding), &[]);
+
+            assert!(!snapshot.is_binary, "{content_encoding}");
+            assert_eq!(snapshot.body_text.as_deref(), Some(""));
+        }
+    }
 }

@@ -100,6 +100,7 @@ export interface HttpMessageInspectorProps {
   readonly durationMs?: number | null;
   readonly byteSize?: number | null;
   readonly editable?: boolean;
+  readonly bodyTruncated?: boolean;
   readonly onHeadersChange?: (headers: readonly HttpHeader[]) => void;
   readonly onBodyChange?: (body: string) => void;
   readonly className?: string;
@@ -199,6 +200,7 @@ export function HttpMessageInspector({
   durationMs,
   byteSize,
   editable = false,
+  bodyTruncated = false,
   onHeadersChange,
   onBodyChange,
   className,
@@ -257,10 +259,12 @@ export function HttpMessageInspector({
   const bodyText = activeMessage.bodyText ?? "";
   const bodyIsBinary = activeMessage.isBinary;
   const canEditHeaders = editable && onHeadersChange !== undefined;
-  const canEditBody = editable && onBodyChange !== undefined && !bodyIsBinary;
+  const canEditBody =
+    editable && onBodyChange !== undefined && !bodyIsBinary && !bodyTruncated;
   const canEditRaw =
     editable &&
     !bodyIsBinary &&
+    !bodyTruncated &&
     (onHeadersChange !== undefined || onBodyChange !== undefined);
 
   const formattedBody = useMemo(
@@ -347,6 +351,9 @@ export function HttpMessageInspector({
   if (activeMessage.sizeBytes > 0) {
     bodyMetaParts.push(formatByteSize(activeMessage.sizeBytes));
   }
+  if (bodyTruncated) {
+    bodyMetaParts.push("cut off, read only");
+  }
 
   const headerTitle = kind === "request" ? "Request" : "Response";
   const revisionOptions = buildRevisionOptions(headerTitle);
@@ -394,6 +401,12 @@ export function HttpMessageInspector({
       {activeTab === "raw" && rawError !== null && canEditRaw ? (
         <div className="http-inspector__notice" role="status">
           {rawError}
+        </div>
+      ) : null}
+
+      {activeTab === "raw" && editable && bodyTruncated ? (
+        <div className="http-inspector__notice" role="status">
+          Body too large to edit. Use the Headers tab.
         </div>
       ) : null}
 

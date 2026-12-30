@@ -48,7 +48,15 @@ impl InterceptQueue {
     }
 
     pub fn resolve(&self, flow_id: FlowId, decision: InterceptDecision) -> Result<(), ProxyError> {
-        let Some((_, parked)) = self.parked.remove(&flow_id) else {
+        let removed_intercept = self.parked.remove_if(&flow_id, |_, parked| {
+            !(parked.pending.body_truncated && decision.replaces_body())
+        });
+        let Some((_, parked)) = removed_intercept else {
+            if self.parked.contains_key(&flow_id) {
+                return Err(ProxyError::Validation(
+                    "body is too large to edit, only its headers can change".to_owned(),
+                ));
+            }
             return Err(ProxyError::InterceptNotFound(flow_id));
         };
 
@@ -94,6 +102,7 @@ mod tests {
             body_text: None,
             body_base64: String::new(),
             is_binary: false,
+            body_truncated: false,
         }
     }
 

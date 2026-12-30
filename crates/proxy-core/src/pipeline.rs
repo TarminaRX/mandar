@@ -248,6 +248,7 @@ impl Pipeline {
                     protocol.clone(),
                     None,
                     pending_snapshot,
+                    message.body.len() > max_capture_bytes,
                 );
 
                 let decision = self.park_intercept(pending).await;
@@ -419,6 +420,7 @@ impl Pipeline {
                 context.protocol.clone(),
                 message.status,
                 pending_snapshot,
+                message.body.len() > max_capture_bytes,
             );
 
             let decision = self.park_intercept(pending).await;
@@ -721,6 +723,37 @@ fn parse_url_parts(url: &str) -> Result<(String, String, u16, String, Option<Str
     Ok((scheme, host, port, path, query))
 }
 
+fn apply_edited_body(
+    message: &mut MutableHttpMessage,
+    body_text: Option<String>,
+    body_base64: Option<String>,
+) -> Result<(), ProxyError> {
+    // Edited text is already decompressed, while base64 carries the original, still encoded bytes.
+    let content_encoding = if body_text.is_some() {
+        None
+    } else {
+        extract_content_encoding(&message.headers).map(str::to_owned)
+    };
+
+    if let Some(text) = body_text {
+        message.body = text.into_bytes();
+    } else if let Some(encoded_body) = body_base64 {
+        message.body = BASE64_STANDARD
+            .decode(encoded_body.as_bytes())
+            .map_err(|error| {
+                ProxyError::Validation(format!("invalid edited body base64: {error}"))
+            })?;
+    }
+
+    update_content_length_and_encoding(
+        &mut message.headers,
+        message.body.len(),
+        content_encoding.as_deref(),
+    );
+
+    Ok(())
+}
+
 fn apply_request_modifications(
     message: &mut MutableHttpMessage,
     method: Option<String>,
@@ -748,30 +781,7 @@ fn apply_request_modifications(
 
     message.headers = headers;
 
-    let body_changed = body_text.is_some() || body_base64.is_some();
-    if let Some(text) = body_text {
-        message.body = text.into_bytes();
-    } else if let Some(encoded_body) = body_base64 {
-        let decoded_body = BASE64_STANDARD
-            .decode(encoded_body.as_bytes())
-            .map_err(|error| {
-                ProxyError::Validation(format!("invalid edited body base64: {error}"))
-            })?;
-        message.body = decoded_body;
-    }
-
-    let preserved_encoding = if body_changed {
-        None
-    } else {
-        extract_content_encoding(&message.headers).map(str::to_owned)
-    };
-    update_content_length_and_encoding(
-        &mut message.headers,
-        message.body.len(),
-        preserved_encoding.as_deref(),
-    );
-
-    Ok(())
+    apply_edited_body(message, body_text, body_base64)
 }
 
 fn apply_response_modifications(
@@ -787,28 +797,5 @@ fn apply_response_modifications(
 
     message.headers = headers;
 
-    let body_changed = body_text.is_some() || body_base64.is_some();
-    if let Some(text) = body_text {
-        message.body = text.into_bytes();
-    } else if let Some(encoded_body) = body_base64 {
-        let decoded_body = BASE64_STANDARD
-            .decode(encoded_body.as_bytes())
-            .map_err(|error| {
-                ProxyError::Validation(format!("invalid edited body base64: {error}"))
-            })?;
-        message.body = decoded_body;
-    }
-
-    let preserved_encoding = if body_changed {
-        None
-    } else {
-        extract_content_encoding(&message.headers).map(str::to_owned)
-    };
-    update_content_length_and_encoding(
-        &mut message.headers,
-        message.body.len(),
-        preserved_encoding.as_deref(),
-    );
-
-    Ok(())
+    apply_edited_body(message, body_text, body_base64)
 }

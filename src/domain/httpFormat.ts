@@ -452,6 +452,10 @@ export function formatCurlCommand(detail: FlowDetail): string {
     if (lowerName === "content-length") {
       continue;
     }
+    // The body text is already decompressed, so this header would misdescribe it.
+    if (lowerName === "content-encoding" && requestBodyText.length > 0) {
+      continue;
+    }
     commandParts.push("-H", quoteShellArgument(`${header.name}: ${header.value}`));
   }
 

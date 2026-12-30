@@ -6,6 +6,7 @@ import type {
   PendingIntercept,
 } from "../../domain/types";
 import { resolveIntercept } from "../../ipc/intercept";
+import { resolveEditedBodyText } from "./interceptEdits";
 
 export interface InterceptSessionOptions {
   readonly pendingIntercepts: readonly PendingIntercept[];
@@ -34,12 +35,6 @@ interface InterceptDraft {
   readonly bodyText: string;
 }
 
-interface EditedPayload {
-  readonly headers: readonly HttpHeader[];
-  readonly bodyText: string | null;
-  readonly bodyBase64: string | null;
-}
-
 const EMPTY_HEADERS: readonly HttpHeader[] = [];
 
 function buildDraftKey(pending: PendingIntercept): string {
@@ -65,26 +60,6 @@ function areHeadersEqual(first: readonly HttpHeader[], second: readonly HttpHead
   }
 
   return true;
-}
-
-function buildEditedPayload(
-  pending: PendingIntercept,
-  headers: readonly HttpHeader[],
-  bodyText: string,
-): EditedPayload {
-  if (pending.isBinary) {
-    return {
-      headers,
-      bodyText: pending.bodyText,
-      bodyBase64: pending.bodyBase64,
-    };
-  }
-
-  return {
-    headers,
-    bodyText,
-    bodyBase64: null,
-  };
 }
 
 export function useInterceptSession(options: InterceptSessionOptions): InterceptSession {
@@ -206,15 +181,14 @@ export function useInterceptSession(options: InterceptSessionOptions): Intercept
 
     let decision: InterceptDecision;
     if (hasEdits) {
-      const payload = buildEditedPayload(activePending, editedHeaders, editedBodyText);
       decision = {
         kind: "forwardModified",
         method: null,
         url: null,
         status: null,
-        headers: payload.headers,
-        bodyText: payload.bodyText,
-        bodyBase64: payload.bodyBase64,
+        headers: editedHeaders,
+        bodyText: resolveEditedBodyText(activePending, editedHeaders, editedBodyText),
+        bodyBase64: null,
       };
     } else {
       decision = { kind: "forwardOriginal" };
@@ -228,14 +202,13 @@ export function useInterceptSession(options: InterceptSessionOptions): Intercept
       return;
     }
 
-    const payload = buildEditedPayload(activePending, editedHeaders, editedBodyText);
     await resolveWithDecision(activePending.flowId, {
       kind: "forwardAndInterceptResponse",
       method: null,
       url: null,
-      headers: payload.headers,
-      bodyText: payload.bodyText,
-      bodyBase64: payload.bodyBase64,
+      headers: editedHeaders,
+      bodyText: resolveEditedBodyText(activePending, editedHeaders, editedBodyText),
+      bodyBase64: null,
     });
   }, [activePending, editedBodyText, editedHeaders, resolveWithDecision]);
 

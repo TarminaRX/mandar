@@ -187,6 +187,7 @@ export function InterceptView({
             kind={activePending.direction}
             message={inspectorMessage}
             editable
+            bodyTruncated={activePending.bodyTruncated}
             onHeadersChange={session.setDraftHeaders}
             onBodyChange={session.setDraftBody}
           />

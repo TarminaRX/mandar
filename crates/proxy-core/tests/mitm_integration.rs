@@ -16,7 +16,8 @@ use hyper_util::rt::TokioIo;
 use proxy_core::{
     CaExportFormat, Combinator, Condition, ConditionField, Direction, FlowDetail, FlowQuery,
     FlowSummary, HttpHeader, InterceptDecision, InterceptEvent, JsonPatchOp, MatchMode,
-    PendingIntercept, ProxyConfig, ProxyService, RewriteAction, RewriteRule, RuleId, Storage,
+    PendingIntercept, ProxyConfig, ProxyError, ProxyService, RewriteAction, RewriteRule, RuleId,
+    Storage,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1235,4 +1236,294 @@ async fn flusher_starts_when_service_is_created_outside_runtime() {
         .any(|summary| summary.id == flow.summary.id));
 
     proxy.stop().await.expect("stop proxy");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn compressed_response_is_readable_editable_and_forwarded_untouched() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    let compressed_body = gzip_encode(br#"{"token":"compressed-marker"}"#);
+    let upstream_body = compressed_body.clone();
+    let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(move |_| HttpResponseSpec {
+        status: 200,
+        headers: vec![
+            ("Content-Type".to_owned(), "application/json".to_owned()),
+            ("Content-Encoding".to_owned(), "gzip".to_owned()),
+        ],
+        body: upstream_body.clone(),
+    }))
+    .await;
+
+    let untouched_url = format!("http://{upstream_addr}/untouched");
+    let untouched_response =
+        send_proxy_http(proxy_addr, "GET", &untouched_url, Vec::new(), Vec::new()).await;
+    assert_eq!(untouched_response.body, compressed_body);
+    assert!(untouched_response
+        .headers
+        .iter()
+        .any(|(name, value)| name.eq_ignore_ascii_case("content-encoding") && value == "gzip"));
+
+    let untouched_flow = wait_for_flow(&proxy, |summary| {
+        summary.path == "/untouched" && summary.status == Some(200)
+    })
+    .await;
+    let captured_response = untouched_flow.response_original.expect("captured response");
+    assert!(!captured_response.is_binary);
+    assert_eq!(
+        captured_response.body_text.as_deref(),
+        Some(r#"{"token":"compressed-marker"}"#)
+    );
+    assert_eq!(
+        captured_response.body_bytes().expect("captured bytes"),
+        compressed_body
+    );
+
+    let search_results = proxy
+        .query_flows(FlowQuery {
+            search: Some("compressed-marker".to_owned()),
+            ..FlowQuery::default()
+        })
+        .await
+        .expect("search compressed body");
+    assert_eq!(search_results.len(), 1);
+
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let edited_url = format!("http://{upstream_addr}/edited");
+    let edited_task = tokio::spawn(async move {
+        send_proxy_http(proxy_addr, "GET", &edited_url, Vec::new(), Vec::new()).await
+    });
+
+    let pending_request =
+        wait_for_pending_intercept(&proxy, |item| item.direction == Direction::Request).await;
+    proxy
+        .resolve_intercept(pending_request.flow_id, InterceptDecision::ForwardOriginal)
+        .expect("forward request");
+
+    let pending_response =
+        wait_for_pending_intercept(&proxy, |item| item.direction == Direction::Response).await;
+    assert!(!pending_response.is_binary);
+    let readable_body = pending_response.body_text.expect("readable body");
+    proxy
+        .resolve_intercept(
+            pending_response.flow_id,
+            InterceptDecision::ForwardModified {
+                method: None,
+                url: None,
+                status: None,
+                headers: pending_response.headers,
+                body_text: Some(readable_body.replace("compressed-marker", "edited-marker")),
+                body_base64: None,
+            },
+        )
+        .expect("forward edited response");
+
+    let edited_response = edited_task.await.expect("edited task");
+    assert_eq!(edited_response.body, br#"{"token":"edited-marker"}"#);
+    assert!(!edited_response
+        .headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("content-encoding")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn header_edits_keep_content_encoding_on_compressed_binary_bodies() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+
+    let compressed_body = gzip_encode(&[8, 150, 1, 0, 255, 254]);
+    let received_requests = Arc::new(Mutex::new(Vec::new()));
+    let received_requests_for_handler = received_requests.clone();
+    let upstream_body = compressed_body.clone();
+    let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(move |request| {
+        received_requests_for_handler
+            .lock()
+            .expect("lock received requests")
+            .push(request);
+        HttpResponseSpec {
+            status: 200,
+            headers: vec![
+                (
+                    "Content-Type".to_owned(),
+                    "application/x-protobuf".to_owned(),
+                ),
+                ("Content-Encoding".to_owned(), "gzip".to_owned()),
+            ],
+            body: upstream_body.clone(),
+        }
+    }))
+    .await;
+
+    for intercept_response_explicitly in [true, false] {
+        let request_url = format!("http://{upstream_addr}/protobuf");
+        let request_body = compressed_body.clone();
+        let request_task = tokio::spawn(async move {
+            send_proxy_http(
+                proxy_addr,
+                "POST",
+                &request_url,
+                vec![("Content-Encoding".to_owned(), "gzip".to_owned())],
+                request_body,
+            )
+            .await
+        });
+
+        let pending_request =
+            wait_for_pending_intercept(&proxy, |item| item.direction == Direction::Request).await;
+        assert!(pending_request.is_binary);
+        let request_decision = if intercept_response_explicitly {
+            InterceptDecision::ForwardAndInterceptResponse {
+                method: None,
+                url: None,
+                headers: pending_request.headers,
+                body_text: None,
+                body_base64: Some(pending_request.body_base64),
+            }
+        } else {
+            let mut edited_headers = pending_request.headers;
+            edited_headers.push(header("X-Edited", "yes"));
+            InterceptDecision::ForwardModified {
+                method: None,
+                url: None,
+                status: None,
+                headers: edited_headers,
+                body_text: None,
+                body_base64: Some(pending_request.body_base64),
+            }
+        };
+        proxy
+            .resolve_intercept(pending_request.flow_id, request_decision)
+            .expect("forward request");
+
+        let pending_response =
+            wait_for_pending_intercept(&proxy, |item| item.direction == Direction::Response).await;
+        assert!(pending_response.is_binary);
+        let mut edited_headers = pending_response.headers;
+        edited_headers.push(header("X-Edited", "yes"));
+        proxy
+            .resolve_intercept(
+                pending_response.flow_id,
+                InterceptDecision::ForwardModified {
+                    method: None,
+                    url: None,
+                    status: None,
+                    headers: edited_headers,
+                    body_text: None,
+                    body_base64: Some(pending_response.body_base64),
+                },
+            )
+            .expect("forward response");
+
+        let client_response = request_task.await.expect("request task");
+        let received_request = received_requests
+            .lock()
+            .expect("lock received requests")
+            .pop()
+            .expect("upstream received request");
+
+        for (label, headers, body) in [
+            ("request", received_request.headers, received_request.body),
+            ("response", client_response.headers, client_response.body),
+        ] {
+            assert_eq!(body, compressed_body, "{label} body");
+            let content_encodings: Vec<&str> = headers
+                .iter()
+                .filter(|(name, _)| name.eq_ignore_ascii_case("content-encoding"))
+                .map(|(_, value)| value.as_str())
+                .collect();
+            assert_eq!(content_encodings, ["gzip"], "{label} encoding");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn header_edits_forward_the_full_body_past_the_capture_limit() {
+    const CAPTURE_LIMIT_BYTES: usize = 64;
+    let data_dir = unique_temp_dir("large-body");
+    let storage = Storage::open_in_memory().expect("open in-memory storage");
+    let config = ProxyConfig {
+        listen_host: "127.0.0.1".to_owned(),
+        listen_port: 0,
+        intercept_enabled: true,
+        max_body_capture_bytes: CAPTURE_LIMIT_BYTES,
+        ..ProxyConfig::default()
+    };
+    let (proxy, proxy_addr) = start_proxy_with_config(&data_dir, config, storage).await;
+    let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(|request| HttpResponseSpec {
+        status: 200,
+        headers: vec![("Content-Type".to_owned(), "text/plain".to_owned())],
+        body: request.body,
+    }))
+    .await;
+
+    let full_body = "large-body ".repeat(100).into_bytes();
+    let request_url = format!("http://{upstream_addr}/large");
+    let request_body = full_body.clone();
+    let request_task = tokio::spawn(async move {
+        send_proxy_http(proxy_addr, "POST", &request_url, Vec::new(), request_body).await
+    });
+
+    let pending_request =
+        wait_for_pending_intercept(&proxy, |item| item.direction == Direction::Request).await;
+    assert!(pending_request.body_truncated);
+    let truncated_text = pending_request.body_text.expect("truncated text");
+    assert_eq!(truncated_text.len(), CAPTURE_LIMIT_BYTES);
+
+    let truncated_body_error = proxy
+        .resolve_intercept(
+            pending_request.flow_id,
+            InterceptDecision::ForwardAndInterceptResponse {
+                method: None,
+                url: None,
+                headers: pending_request.headers.clone(),
+                body_text: Some(truncated_text),
+                body_base64: None,
+            },
+        )
+        .expect_err("reject truncated body");
+    assert!(matches!(truncated_body_error, ProxyError::Validation(_)));
+    assert_eq!(proxy.list_pending_intercepts().len(), 1);
+
+    proxy
+        .resolve_intercept(
+            pending_request.flow_id,
+            InterceptDecision::ForwardAndInterceptResponse {
+                method: None,
+                url: None,
+                headers: pending_request.headers,
+                body_text: None,
+                body_base64: None,
+            },
+        )
+        .expect("forward request");
+
+    let pending_response =
+        wait_for_pending_intercept(&proxy, |item| item.direction == Direction::Response).await;
+    assert!(pending_response.body_truncated);
+    let mut edited_headers = pending_response.headers;
+    edited_headers.push(header("X-Edited", "yes"));
+    proxy
+        .resolve_intercept(
+            pending_response.flow_id,
+            InterceptDecision::ForwardModified {
+                method: None,
+                url: None,
+                status: None,
+                headers: edited_headers,
+                body_text: None,
+                body_base64: None,
+            },
+        )
+        .expect("forward response");
+
+    let client_response = request_task.await.expect("request task");
+    assert_eq!(client_response.body, full_body);
+    assert!(client_response
+        .headers
+        .iter()
+        .any(|(name, value)| name.eq_ignore_ascii_case("x-edited") && value == "yes"));
 }
