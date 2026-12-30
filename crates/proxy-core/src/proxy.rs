@@ -356,8 +356,12 @@ impl ProxyService {
 
     pub async fn import_session(&self, src: &Path) -> Result<(), ProxyError> {
         let src_path = src.to_path_buf();
-        self.run_storage_task(move |storage| storage.import_session(&src_path))
-            .await
+        let pipeline = self.inner.pipeline.clone();
+        self.run_storage_task(move |storage| {
+            storage.import_session(&src_path)?;
+            pipeline.skip_stored_flow_ids(&storage)
+        })
+        .await
     }
 
     pub async fn list_intercept_rules(&self) -> Result<Vec<InterceptRule>, ProxyError> {

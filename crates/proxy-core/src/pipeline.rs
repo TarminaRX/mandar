@@ -174,6 +174,12 @@ impl Pipeline {
         self.next_flow_id.fetch_add(1, Ordering::SeqCst)
     }
 
+    pub(crate) fn skip_stored_flow_ids(&self, storage: &Storage) -> Result<(), ProxyError> {
+        let first_free_id = storage.max_flow_id()?.saturating_add(1);
+        self.next_flow_id.fetch_max(first_free_id, Ordering::SeqCst);
+        Ok(())
+    }
+
     pub fn storage(&self) -> Storage {
         self.storage.clone()
     }
@@ -697,8 +703,8 @@ impl Pipeline {
             error: context.error,
         };
 
-        let detail = FlowDetail {
-            summary: summary.clone(),
+        let mut detail = FlowDetail {
+            summary,
             request_original: context.request_original,
             request_modified: context.request_modified,
             response_original: context.response_original,
@@ -706,8 +712,16 @@ impl Pipeline {
             matched_rule_ids: context.matched_rule_ids,
         };
 
-        let storage = self.storage.clone();
-        run_storage_blocking(storage, move |storage| storage.insert_flow(&detail)).await?;
+        let pipeline = self.clone();
+        let summary = run_storage_blocking(self.storage(), move |storage| {
+            // A session imported while this request was underway may have taken its id.
+            while !storage.insert_flow_if_id_is_free(&detail)? {
+                pipeline.skip_stored_flow_ids(&storage)?;
+                detail.summary.id = FlowId(pipeline.next_flow_id());
+            }
+            Ok(detail.summary)
+        })
+        .await?;
         self.flow_batcher.push(summary.clone());
 
         Ok(summary)

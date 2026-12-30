@@ -1571,6 +1571,65 @@ async fn unreachable_upstream_is_reported_once() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn importing_a_session_loses_no_new_or_waiting_flows() {
+    let (upstream_addr, _upstream_task) =
+        spawn_http_server(Arc::new(|_| HttpResponseSpec::json(200, &json!({})))).await;
+    let send = |proxy_addr: SocketAddr, path: &str| {
+        let url = format!("http://{upstream_addr}{path}");
+        async move { send_proxy_http(proxy_addr, "GET", &url, Vec::new(), Vec::new()).await }
+    };
+
+    let (source, source_addr, source_dir) = start_default_proxy().await;
+    for path in ["/imported-1", "/imported-2", "/imported-3"] {
+        send(source_addr, path).await;
+    }
+    let session_path = source_dir.join("session.mandar");
+    source
+        .export_session(&session_path)
+        .await
+        .expect("export session");
+
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let waiting_request = tokio::spawn(send(proxy_addr, "/waiting"));
+    wait_for_pending_intercept(&proxy, |_| true).await;
+
+    proxy
+        .import_session(&session_path)
+        .await
+        .expect("import session");
+    // Turning Intercept off releases the request and its response.
+    proxy
+        .set_intercept_enabled(false)
+        .await
+        .expect("disable intercept");
+    tokio::time::timeout(Duration::from_secs(5), waiting_request)
+        .await
+        .expect("waiting request finishes in time")
+        .expect("waiting request");
+    send(proxy_addr, "/new").await;
+
+    let flows = proxy
+        .query_flows(FlowQuery::default())
+        .await
+        .expect("query flows");
+    let paths: Vec<&str> = flows.iter().map(|flow| flow.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/new",
+            "/waiting",
+            "/imported-3",
+            "/imported-2",
+            "/imported-1"
+        ]
+    );
+}
+
 async fn spawn_echoing_websocket_server() -> (SocketAddr, JoinHandle<()>) {
     let (certificate, private_key) = self_signed_localhost_certificate();
     let server_config = rustls::ServerConfig::builder()

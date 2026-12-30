@@ -237,6 +237,23 @@ impl Storage {
         Ok(())
     }
 
+    pub(crate) fn insert_flow_if_id_is_free(&self, flow: &FlowDetail) -> Result<bool, ProxyError> {
+        let mut connection = self.lock_connection()?;
+        let transaction = connection.transaction()?;
+        let id_is_taken: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM flows WHERE id = ?1)",
+            params![flow_id_to_sql(flow.summary.id)?],
+            |row| row.get(0),
+        )?;
+        if id_is_taken {
+            return Ok(false);
+        }
+
+        insert_flow_on_connection(&transaction, flow)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
     pub fn update_flow_response(&self, flow: &FlowDetail) -> Result<(), ProxyError> {
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction()?;
