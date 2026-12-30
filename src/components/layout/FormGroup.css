@@ -5,10 +5,10 @@
 
 .form-section__title {
   margin: 0;
-  padding: 0 10px 8px;
-  font-size: var(--text-body);
+  padding: 0 14px 10px;
+  font-size: var(--text-heading);
   font-weight: var(--weight-emphasis);
-  line-height: var(--leading-body);
+  line-height: var(--leading-heading);
 }
 
 .form-section__footer {
@@ -16,40 +16,30 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 10px;
+  padding-top: 12px;
 }
 
 .form-group {
   display: flex;
   flex-direction: column;
+  padding: 6px 0;
   border-radius: var(--radius-group);
   background: var(--bg-secondary);
 }
 
 .form-row {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 40px;
-  padding: 8px 10px;
-}
-
-.form-row + .form-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 10px;
-  right: 10px;
-  height: 1px;
-  background: var(--separator);
+  min-height: 46px;
+  padding: 6px 14px;
 }
 
 .form-row__text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   flex: 0 1 auto;
   min-width: 0;
 }
@@ -76,8 +66,8 @@
 }
 
 .form-row__control > .text-field {
-  max-width: 280px;
-  margin-right: -10px;
+  max-width: 320px;
+  margin-right: -14px;
 }
 
 .form-row__control > .text-field:not(:hover):not(:focus-within) {
@@ -91,7 +81,7 @@
 .form-message {
   flex: 1 1 auto;
   margin: 0;
-  padding-left: 10px;
+  padding-left: 14px;
   color: var(--label-secondary);
   font-size: var(--text-caption);
   line-height: var(--leading-caption);

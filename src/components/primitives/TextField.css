@@ -2,12 +2,12 @@
 .search-field {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   height: var(--control-height);
-  padding: 0 10px;
-  border-radius: var(--control-radius);
+  padding: 0 14px;
+  border-radius: var(--radius-capsule);
   background: var(--input-bg);
   color: var(--label-primary);
   transition:
@@ -23,11 +23,11 @@
 .text-field:focus-within,
 .search-field:focus-within {
   background: var(--input-focus-bg);
-  box-shadow: 0 0 0 1px var(--accent-blue), 0 0 0 4px var(--accent-blue-tint);
+  box-shadow: 0 0 0 2px var(--accent-blue);
 }
 
 .text-field.is-invalid {
-  box-shadow: 0 0 0 1px var(--accent-red);
+  box-shadow: 0 0 0 2px var(--accent-red);
 }
 
 .text-field.is-disabled,
@@ -70,4 +70,5 @@
 .text-field__input--mono {
   font-family: var(--font-mono);
   font-size: var(--text-mono);
+  letter-spacing: 0;
 }

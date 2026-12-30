@@ -108,7 +108,7 @@ function renderIconShape(name: IconName): ReactElement {
         </>
       );
     case "filter":
-      return <path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5Z" />;
+      return <path d="M3.5 7h17M6.5 12h11M9.5 17h5" />;
     case "edit":
       return (
         <>

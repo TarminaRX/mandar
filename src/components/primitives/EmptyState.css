@@ -11,25 +11,25 @@
 
 .empty-state__icon {
   display: inline-flex;
-  margin-bottom: 12px;
-  color: var(--label-tertiary);
+  margin-bottom: 14px;
+  color: var(--label-secondary);
 }
 
 .empty-state__title {
   margin: 0;
   color: var(--label-primary);
-  font-size: 17px;
-  font-weight: var(--weight-emphasis);
-  line-height: 22px;
-  letter-spacing: -0.012em;
+  font-size: 22px;
+  font-weight: var(--weight-title);
+  line-height: 28px;
+  letter-spacing: var(--tracking-title);
 }
 
 .empty-state__subtitle {
-  max-width: 300px;
-  margin: 3px 0 0;
+  max-width: 340px;
+  margin: 4px 0 0;
   color: var(--label-secondary);
 }
 
 .empty-state__action {
-  margin-top: 16px;
+  margin-top: 20px;
 }

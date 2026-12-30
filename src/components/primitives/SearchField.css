@@ -1,5 +1,5 @@
 .search-field {
-  padding: 0 7px 0 10px;
+  padding: 0 9px 0 13px;
   border-radius: var(--radius-capsule);
 }
 
@@ -14,8 +14,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: var(--radius-capsule);
   background: var(--fill-secondary);
   color: var(--label-primary);

@@ -3,28 +3,30 @@
   height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
+  mask-image: linear-gradient(transparent, #000 10px, #000 calc(100% - 24px), transparent);
 }
 
 .settings-view__column {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  max-width: 640px;
+  gap: 32px;
+  max-width: 720px;
   margin: 0 auto;
-  padding: 10px var(--inset-text) 32px;
+  padding: 12px var(--inset-box) 40px;
 }
 
 .settings-view__fingerprint {
-  max-width: 350px;
+  max-width: 48ch;
   font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  line-height: 16px;
+  font-size: 12px;
+  letter-spacing: 0;
+  line-height: 19px;
   word-break: break-all;
 }
 
 .settings-view__add-host {
   display: flex;
   align-items: center;
-  flex: 0 1 300px;
+  flex: 0 1 360px;
   gap: 8px;
 }

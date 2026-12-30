@@ -31,8 +31,8 @@ export interface VirtualFlowTableProps {
   ) => void;
 }
 
-const ROW_HEIGHT = 26;
-const HEADER_HEIGHT = 26;
+const ROW_HEIGHT = 38;
+const HEADER_HEIGHT = 38;
 const OVERSCAN = 12;
 
 function formatFlowStatus(flow: FlowSummary): string {
@@ -57,6 +57,15 @@ function statusToneClass(flow: FlowSummary): string | undefined {
     return "flow-table__status--5xx";
   }
   return undefined;
+}
+
+function formatShortMimeType(mimeType: string | null): string {
+  if (mimeType === null) {
+    return "";
+  }
+  const mediaType = mimeType.split(";")[0] ?? mimeType;
+  const subtype = mediaType.split("/")[1] ?? mediaType;
+  return subtype.split("+")[0] ?? subtype;
 }
 
 function buildDisplayPath(flow: FlowSummary): string {
@@ -155,10 +164,10 @@ export function VirtualFlowTable({
             #
           </div>
           <div role="columnheader" className="flow-table__cell">
-            Method
+            Host
           </div>
           <div role="columnheader" className="flow-table__cell">
-            Host
+            Method
           </div>
           <div role="columnheader" className="flow-table__cell">
             Path
@@ -216,18 +225,15 @@ export function VirtualFlowTable({
                     <span className="tabular-nums">{flow.id}</span>
                     {isModified ? (
                       <span className="flow-table__modified" title="Modified">
-                        <Icon name="edit" size={11} strokeWidth={2.2} />
+                        <Icon name="edit" size={13} strokeWidth={2.2} />
                       </span>
                     ) : null}
                   </div>
-                  <div
-                    role="gridcell"
-                    className="flow-table__cell"
-                  >
-                    {flow.method}
-                  </div>
-                  <div role="gridcell" className="flow-table__cell">
+                  <div role="gridcell" className="flow-table__cell flow-table__cell--host">
                     {flow.host}
+                  </div>
+                  <div role="gridcell" className="flow-table__cell flow-table__cell--secondary">
+                    {flow.method}
                   </div>
                   <div role="gridcell" className="flow-table__cell flow-table__cell--secondary">
                     {buildDisplayPath(flow)}
@@ -241,8 +247,12 @@ export function VirtualFlowTable({
                   >
                     {formatFlowStatus(flow)}
                   </div>
-                  <div role="gridcell" className="flow-table__cell flow-table__cell--secondary">
-                    {flow.mimeType ?? "-"}
+                  <div
+                    role="gridcell"
+                    className="flow-table__cell flow-table__cell--secondary"
+                    title={flow.mimeType ?? undefined}
+                  >
+                    {formatShortMimeType(flow.mimeType)}
                   </div>
                   <div
                     role="gridcell"

@@ -8,13 +8,10 @@ export interface SegmentedControlOption<T extends string> {
   readonly disabled?: boolean | undefined;
 }
 
-export type SegmentedControlAccent = "blue" | "neutral";
-
 export interface SegmentedControlProps<T extends string> {
   readonly options: readonly SegmentedControlOption<T>[];
   readonly value: T;
   readonly onChange: (value: T) => void;
-  readonly accent?: SegmentedControlAccent;
   readonly ariaLabel: string;
   readonly className?: string;
 }
@@ -23,7 +20,6 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
-  accent = "neutral",
   ariaLabel,
   className,
 }: SegmentedControlProps<T>): ReactElement {
@@ -90,7 +86,6 @@ export function SegmentedControl<T extends string>({
       aria-label={ariaLabel}
       className={classNames(
         "segmented-control",
-        `segmented-control--accent-${accent}`,
         className,
       )}
       style={trackStyle}

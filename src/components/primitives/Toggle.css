@@ -3,9 +3,9 @@
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  width: 36px;
-  height: 16px;
-  padding: 1.5px;
+  width: 44px;
+  height: 22px;
+  padding: 2px;
   border-radius: var(--radius-capsule);
   background: var(--toggle-off-bg);
   transition: background-color var(--motion-control);
@@ -14,7 +14,7 @@
 .toggle::after {
   content: "";
   position: absolute;
-  inset: -6px -4px;
+  inset: -8px -6px;
 }
 
 .toggle.is-checked {
@@ -26,8 +26,8 @@
 }
 
 .toggle__thumb {
-  width: 21px;
-  height: 13px;
+  width: 27px;
+  height: 18px;
   border-radius: var(--radius-capsule);
   background: var(--toggle-thumb-bg);
   box-shadow: var(--toggle-thumb-shadow);
@@ -35,7 +35,7 @@
 }
 
 .toggle.is-checked .toggle__thumb {
-  transform: translateX(12px);
+  transform: translateX(13px);
 }
 
 .toggle:focus-visible {

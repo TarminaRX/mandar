@@ -21,6 +21,11 @@
   overflow: visible;
 }
 
+.rule-editor__name .text-field__input {
+  font-size: var(--text-heading);
+  font-weight: var(--weight-emphasis);
+}
+
 .rule-editor__name {
   max-width: 320px;
 }
@@ -42,13 +47,14 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 20px), transparent);
 }
 
 .rule-editor__sections {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 4px var(--inset-box) 24px;
+  gap: 28px;
+  padding: 8px var(--inset-box) 28px;
 }
 
 .rule-editor__empty-row {
@@ -57,44 +63,52 @@
 
 .rule-editor__condition {
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
 }
 
 .rule-editor__condition-fields {
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
 .rule-editor__condition-field {
-  flex: 0 0 92px;
+  flex: 0 0 122px;
 }
 
 .rule-editor__condition-header {
-  flex: 1 1 110px;
+  flex: 1 1 140px;
   width: auto;
 }
 
 .rule-editor__condition-operator {
-  flex: 0 0 132px;
+  flex: 0 0 176px;
 }
 
 .rule-editor__condition-value {
-  flex: 2 1 130px;
+  flex: 2 1 160px;
   width: auto;
 }
 
 .rule-editor__case {
-  padding: 0 7px;
+  padding: 0 12px;
+}
+
+.rule-editor__condition + .rule-editor__condition {
+  margin-top: 8px;
+}
+
+.rule-editor__action + .rule-editor__action {
+  margin-top: 12px;
 }
 
 .rule-editor__action {
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 8px;
 }
 
 .rule-editor__action-header {
@@ -106,29 +120,29 @@
 .rule-editor__action-body {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .rule-editor__field-grid {
   display: grid;
   flex: 1 1 200px;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
 }
 
 .rule-editor__well {
-  --inset-text: 10px;
+  --inset-text: 14px;
   flex: 1 1 100%;
-  height: 128px;
+  height: 160px;
   overflow: hidden;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-row);
   background: var(--input-bg);
 }
 
 .rule-editor__well .headers-table,
 .rule-tester__well .headers-table {
   --headers-table-bg: transparent;
-  --headers-table-inset: 10px;
+  --headers-table-inset: 14px;
 }
 
 .rule-editor__well .headers-table {

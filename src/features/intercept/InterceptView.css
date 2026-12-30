@@ -9,9 +9,8 @@
 
 .intercept-view__queue {
   display: flex;
-  flex: 0 0 240px;
+  flex: 0 0 292px;
   min-height: 0;
-  border-right: 1px solid var(--separator);
 }
 
 .intercept-view__editor {

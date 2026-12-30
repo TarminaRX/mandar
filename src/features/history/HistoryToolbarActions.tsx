@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { FormRow } from "../../components/layout/FormGroup";
 import { Button } from "../../components/primitives/Button";
 import type { ContextMenuItem } from "../../components/primitives/ContextMenu";
+import { Icon } from "../../components/primitives/Icon";
 import { MenuButton } from "../../components/primitives/MenuButton";
 import { Popover } from "../../components/primitives/Popover";
 import { SearchField } from "../../components/primitives/SearchField";
@@ -9,6 +11,7 @@ import {
   type SelectMenuOption,
 } from "../../components/primitives/SelectMenu";
 import { TextField } from "../../components/primitives/TextField";
+import { Toggle } from "../../components/primitives/Toggle";
 import type { FlowQuery, StatusClass } from "../../domain/types";
 import { clearHistory, exportSession, importSession } from "../../ipc/flows";
 import "./HistoryToolbarActions.css";
@@ -20,7 +23,7 @@ type StatusFilter = "all" | StatusClass;
 type SessionPopoverMode = "export" | "import";
 
 const METHOD_OPTIONS: readonly SelectMenuOption<MethodFilter>[] = [
-  { value: "all", label: "All Methods" },
+  { value: "all", label: "All" },
   { value: "GET", label: "GET" },
   { value: "POST", label: "POST" },
   { value: "PUT", label: "PUT" },
@@ -31,7 +34,7 @@ const METHOD_OPTIONS: readonly SelectMenuOption<MethodFilter>[] = [
 ];
 
 const STATUS_OPTIONS: readonly SelectMenuOption<StatusFilter>[] = [
-  { value: "all", label: "All Statuses" },
+  { value: "all", label: "All" },
   { value: "2xx", label: "2xx" },
   { value: "3xx", label: "3xx" },
   { value: "4xx", label: "4xx" },
@@ -100,7 +103,7 @@ function SessionPathPopover({
       }}
       anchorRef={anchorRef}
       align="end"
-      width={320}
+      width={360}
       ariaLabel={title}
     >
       <form
@@ -163,12 +166,14 @@ export function HistoryToolbarActions({
   searchFocusSignal,
   onSearchFocusHandled,
 }: HistoryToolbarActionsProps): ReactElement {
+  const [filterOpen, setFilterOpen] = useState(false);
   const [sessionMode, setSessionMode] = useState<SessionPopoverMode | null>(null);
   const [sessionPath, setSessionPath] = useState("");
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
 
   const searchWrapperRef = useRef<HTMLDivElement | null>(null);
+  const filterAnchorRef = useRef<HTMLDivElement | null>(null);
   const sessionAnchorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -267,6 +272,9 @@ export function HistoryToolbarActions({
     }
   }
 
+  const filtersActive =
+    query.method !== null || query.statusClass !== null || query.modifiedOnly;
+
   const moreItems: readonly ContextMenuItem[] = [
     { kind: "item", id: "import", label: "Import Session…" },
     { kind: "item", id: "export", label: "Export Session…" },
@@ -282,26 +290,17 @@ export function HistoryToolbarActions({
 
   return (
     <>
-      <SelectMenu
-        options={METHOD_OPTIONS}
-        value={normalizeMethodFilter(query.method)}
-        onChange={handleMethodChange}
-        ariaLabel="Filter by method"
-      />
-
-      <SelectMenu
-        options={STATUS_OPTIONS}
-        value={query.statusClass ?? "all"}
-        onChange={handleStatusChange}
-        ariaLabel="Filter by status"
-      />
-
-      <Button
-        aria-pressed={query.modifiedOnly}
-        onClick={() => updateQuery({ modifiedOnly: !query.modifiedOnly })}
-      >
-        Modified
-      </Button>
+      <div ref={filterAnchorRef}>
+        <Button
+          variant={filtersActive ? "prominent" : "bordered"}
+          aria-label="Filter"
+          aria-haspopup="dialog"
+          aria-expanded={filterOpen}
+          title="Filter"
+          leadingIcon={<Icon name="filter" size={19} strokeWidth={2.1} />}
+          onClick={() => setFilterOpen((current) => !current)}
+        />
+      </div>
 
       <div ref={sessionAnchorRef}>
         <MenuButton items={moreItems} onSelect={handleMoreAction} ariaLabel="More" />
@@ -314,6 +313,42 @@ export function HistoryToolbarActions({
           aria-label="Search traffic"
         />
       </div>
+
+      <Popover
+        open={filterOpen}
+        onOpenChange={setFilterOpen}
+        anchorRef={filterAnchorRef}
+        align="end"
+        width={300}
+        ariaLabel="Filter"
+        className="history-toolbar__filters"
+      >
+        <FormRow label="Method">
+          <SelectMenu
+            options={METHOD_OPTIONS}
+            value={normalizeMethodFilter(query.method)}
+            onChange={handleMethodChange}
+            variant="plain"
+            ariaLabel="Filter by method"
+          />
+        </FormRow>
+        <FormRow label="Status">
+          <SelectMenu
+            options={STATUS_OPTIONS}
+            value={query.statusClass ?? "all"}
+            onChange={handleStatusChange}
+            variant="plain"
+            ariaLabel="Filter by status"
+          />
+        </FormRow>
+        <FormRow label="Modified only">
+          <Toggle
+            checked={query.modifiedOnly}
+            onCheckedChange={(modifiedOnly) => updateQuery({ modifiedOnly })}
+            label="Modified only"
+          />
+        </FormRow>
+      </Popover>
 
       {sessionMode !== null ? (
         <SessionPathPopover

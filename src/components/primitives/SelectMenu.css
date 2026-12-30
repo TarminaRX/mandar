@@ -18,8 +18,8 @@
 }
 
 .select-menu--filled .select-menu__trigger {
-  padding: 0 7px 0 10px;
-  border-radius: var(--control-radius);
+  padding: 0 11px 0 15px;
+  border-radius: var(--radius-capsule);
   background: var(--control-bg);
 }
 
@@ -29,7 +29,7 @@
 }
 
 .select-menu__trigger:focus-visible {
-  border-radius: var(--control-radius);
+  border-radius: var(--radius-capsule);
   box-shadow: var(--focus-ring);
 }
 
@@ -53,19 +53,11 @@
   color: var(--label-secondary);
 }
 
-.select-menu--plain .select-menu__trigger {
-  gap: 9px;
+.select-menu--plain .select-menu__value {
+  color: var(--label-secondary);
 }
 
-.select-menu--plain .select-menu__indicator {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-capsule);
-  background: var(--control-bg);
+.select-menu--plain .select-menu__trigger:hover .select-menu__value,
+.select-menu--plain .select-menu__trigger.is-open .select-menu__value {
   color: var(--label-primary);
-}
-
-.select-menu--plain .select-menu__trigger:hover .select-menu__indicator,
-.select-menu--plain .select-menu__trigger.is-open .select-menu__indicator {
-  background: var(--control-bg-active);
 }

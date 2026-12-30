@@ -1,4 +1,8 @@
 .history-toolbar__search {
-  flex: 0 1 200px;
-  min-width: 110px;
+  flex: 0 1 280px;
+  min-width: 160px;
+}
+
+.history-toolbar__filters {
+  padding: 8px 4px;
 }

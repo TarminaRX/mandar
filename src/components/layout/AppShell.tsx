@@ -130,7 +130,7 @@ export function AppShell({
                   )}
                   aria-hidden="true"
                 >
-                  <Icon name={item.icon} size={14} strokeWidth={2.2} />
+                  <Icon name={item.icon} size={17} strokeWidth={2.2} />
                 </span>
                 <span className="app-shell__nav-label">{item.label}</span>
                 {item.view === "intercept" && pendingInterceptCount > 0 ? (
@@ -150,7 +150,7 @@ export function AppShell({
             <Button
               aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
               title="Toggle sidebar (Cmd+\)"
-              leadingIcon={<Icon name="sidebar" size={17} strokeWidth={1.7} />}
+              leadingIcon={<Icon name="sidebar" size={19} strokeWidth={1.9} />}
               onClick={onToggleSidebar}
             />
             <div className="app-shell__heading" data-tauri-drag-region>

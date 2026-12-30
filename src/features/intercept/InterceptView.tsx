@@ -33,17 +33,17 @@ function describePendingLocation(url: string): { readonly host: string; readonly
     const parsedUrl = new URL(url);
     return { host: parsedUrl.host, path: `${parsedUrl.pathname}${parsedUrl.search}` };
   } catch {
-    return { host: "", path: url };
+    return { host: url, path: "" };
   }
 }
 
 function describePending(pending: PendingIntercept): PendingRowText {
   const { host, path } = describePendingLocation(pending.url);
   if (pending.direction === "request") {
-    return { title: path, detail: `${pending.method} ${host}` };
+    return { title: host, detail: `${pending.method} ${path}` };
   }
   const statusLabel = pending.status === null ? "Response" : String(pending.status);
-  return { title: path, detail: `${statusLabel} from ${host}` };
+  return { title: host, detail: `${statusLabel} ${path}` };
 }
 
 export function InterceptToolbarActions({
@@ -161,7 +161,7 @@ export function InterceptView({
           />
         ) : (
           <EmptyState
-            icon={<Icon name="intercept" size={40} strokeWidth={1.3} />}
+            icon={<Icon name="intercept" size={56} strokeWidth={1.9} />}
             title={interceptEnabled ? "Nothing Paused" : "Intercept Is Off"}
             subtitle={
               interceptEnabled

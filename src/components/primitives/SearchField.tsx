@@ -41,7 +41,7 @@ export function SearchField({
       )}
     >
       <span className="search-field__leading" aria-hidden="true">
-        <Icon name="search" size={14} />
+        <Icon name="search" size={17} strokeWidth={2.1} />
       </span>
       <input
         type="search"

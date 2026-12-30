@@ -128,7 +128,7 @@ const httpLanguage = StreamLanguage.define<HttpStreamState>({
 });
 
 const appleHighlightStyle = HighlightStyle.define([
-  { tag: tags.keyword, color: "var(--label-primary)", fontWeight: "600" },
+  { tag: tags.keyword, color: "var(--label-primary)", fontWeight: "700" },
   {
     tag: [tags.atom, tags.number, tags.integer, tags.float, tags.bool, tags.null],
     color: "var(--syntax-number)",
@@ -173,6 +173,8 @@ const editorTheme = EditorView.theme({
   ".cm-scroller": {
     fontFamily: "var(--font-mono)",
     fontSize: "var(--text-mono)",
+    fontWeight: "500",
+    letterSpacing: "0",
     lineHeight: "var(--leading-mono)",
     overflow: "auto",
   },
@@ -186,8 +188,8 @@ const editorTheme = EditorView.theme({
     border: "none",
   },
   ".cm-lineNumbers .cm-gutterElement": {
-    minWidth: "calc(var(--inset-text) + 25px)",
-    padding: "0 10px 0 var(--inset-text)",
+    minWidth: "calc(var(--inset-text) + 30px)",
+    padding: "0 14px 0 var(--inset-text)",
   },
   ".cm-activeLine": {
     backgroundColor: "transparent",
@@ -214,24 +216,18 @@ const editorTheme = EditorView.theme({
     backgroundColor: "var(--bg-secondary)",
     color: "var(--label-primary)",
   },
-  ".cm-panels.cm-panels-top": {
-    borderBottom: "1px solid var(--separator)",
-  },
-  ".cm-panels.cm-panels-bottom": {
-    borderTop: "1px solid var(--separator)",
-  },
   ".cm-textfield": {
     backgroundColor: "var(--fill-tertiary)",
     color: "var(--label-primary)",
     border: "none",
-    borderRadius: "6px",
+    borderRadius: "9999px",
   },
   ".cm-button": {
     backgroundColor: "var(--fill-tertiary)",
     backgroundImage: "none",
     color: "var(--label-primary)",
     border: "none",
-    borderRadius: "6px",
+    borderRadius: "9999px",
   },
 });
 

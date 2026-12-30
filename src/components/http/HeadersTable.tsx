@@ -150,7 +150,7 @@ export function HeadersTable({
                       aria-label={`Remove header ${header.name.length > 0 ? header.name : index + 1}`}
                       onClick={() => removeHeader(index)}
                     >
-                      <Icon name="minus" size={14} />
+                      <Icon name="minus" size={16} />
                     </button>
                   </td>
                 </tr>
@@ -168,7 +168,7 @@ export function HeadersTable({
         <div className="headers-table__footer">
           <Button
             variant="borderless"
-            leadingIcon={<Icon name="plus" size={13} />}
+            leadingIcon={<Icon name="plus" size={16} />}
             onClick={addHeader}
           >
             Add Header

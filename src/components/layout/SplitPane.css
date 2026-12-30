@@ -34,7 +34,7 @@
 .split-pane__handle::after {
   content: "";
   position: absolute;
-  background: var(--separator);
+  background: transparent;
   transition: background-color var(--motion-fast);
 }
 

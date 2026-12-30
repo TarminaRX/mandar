@@ -169,7 +169,7 @@ export function ConditionListEditor({
 
             <Button
               aria-label={`Remove condition ${index + 1}`}
-              leadingIcon={<Icon name="minus" size={13} />}
+              leadingIcon={<Icon name="minus" size={16} />}
               onClick={() =>
                 onChange(conditions.filter((_, conditionIndex) => conditionIndex !== index))
               }

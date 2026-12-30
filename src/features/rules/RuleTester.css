@@ -4,7 +4,6 @@
   flex-shrink: 0;
   min-width: 0;
   max-height: 62%;
-  border-top: 1px solid var(--separator);
 }
 
 .rule-tester__bar {
@@ -12,7 +11,7 @@
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  height: 40px;
+  height: 52px;
   padding: 0 var(--inset-box);
   user-select: none;
 }
@@ -21,9 +20,10 @@
   display: flex;
   align-items: center;
   flex: 1 1 auto;
-  gap: 6px;
+  gap: 8px;
   height: 100%;
-  padding-left: 10px;
+  font-weight: var(--weight-emphasis);
+  padding-left: 14px;
 }
 
 .rule-tester__chevron {
@@ -52,7 +52,7 @@
 
 .rule-tester__method,
 .rule-tester__status {
-  flex: 0 0 76px;
+  flex: 0 0 96px;
 }
 
 .rule-tester__split {
@@ -63,17 +63,17 @@
 }
 
 .rule-tester__well {
-  --inset-text: 10px;
-  height: 118px;
+  --inset-text: 14px;
+  height: 150px;
   padding-top: 4px;
   overflow: hidden;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-row);
   background: var(--input-bg);
 }
 
 .rule-tester__error {
   margin: 0;
-  padding: 0 10px;
+  padding: 0 14px;
   color: var(--accent-red);
 }
 
@@ -91,17 +91,17 @@
 }
 
 .rule-tester__output .headers-table {
-  --headers-table-inset: 10px;
+  --headers-table-inset: 14px;
 }
 
 .rule-tester__output-url {
-  padding: 0 10px;
+  padding: 0 14px;
   overflow-wrap: anywhere;
 }
 
 .rule-tester__output-body {
   margin: 0;
-  padding: 0 10px;
+  padding: 0 14px;
   font-family: var(--font-mono);
   font-size: var(--text-mono);
   line-height: var(--leading-mono);

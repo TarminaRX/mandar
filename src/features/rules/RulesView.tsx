@@ -93,7 +93,7 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
     if (width <= 0) {
       return;
     }
-    const ratio = 270 / Math.max(width - 8, 1);
+    const ratio = 308 / Math.max(width - 8, 1);
     setInitialRatio(Math.min(0.5, Math.max(0.2, ratio)));
   }, []);
 
@@ -201,7 +201,6 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
         options={SECTION_OPTIONS}
         value={workspace.section}
         onChange={workspace.setSection}
-        accent="blue"
         ariaLabel="Rule category"
         className="rules-list__sections"
       />
@@ -279,7 +278,7 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
           <SplitPane
             direction="horizontal"
             initialRatio={initialRatio}
-            primaryMinPx={220}
+            primaryMinPx={260}
             secondaryMinPx={360}
             primary={listSection}
             secondary={
@@ -297,7 +296,7 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
                     />
                   ) : (
                     <EmptyState
-                      icon={<Icon name="rules" size={40} strokeWidth={1.3} />}
+                      icon={<Icon name="rules" size={56} strokeWidth={1.9} />}
                       title={rules.length === 0 ? "No Rules" : "No Selection"}
                       subtitle={
                         rules.length === 0

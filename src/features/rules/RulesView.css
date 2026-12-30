@@ -20,7 +20,7 @@
 }
 
 .rules-list__sections {
-  margin: 8px 10px 8px;
+  margin: 10px 14px 10px;
 }
 
 .rules-list__select {
@@ -29,7 +29,7 @@
 }
 
 .rules-list__select:focus-visible {
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-row);
   box-shadow: var(--focus-ring);
 }
 

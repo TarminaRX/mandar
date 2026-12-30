@@ -26,9 +26,10 @@ body {
   font-size: var(--text-body);
   font-weight: var(--weight-body);
   line-height: var(--leading-body);
+  letter-spacing: var(--tracking-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
+  text-rendering: geometricPrecision;
   font-synthesis: none;
 }
 
@@ -45,6 +46,7 @@ code,
 kbd,
 samp {
   font-family: var(--font-mono);
+  letter-spacing: 0;
 }
 
 button,

@@ -459,7 +459,7 @@ function RewriteActionEditor({
         />
         <Button
           aria-label={`Remove ${actionLabel.toLowerCase()}`}
-          leadingIcon={<Icon name="minus" size={13} />}
+          leadingIcon={<Icon name="minus" size={16} />}
           onClick={onRemove}
         />
       </div>
