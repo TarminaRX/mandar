@@ -19,3 +19,6 @@ AGENTS.md
 *.log
 .cache/
 node_modules/
+
+# Local design references (large binaries)
+design-appl/
