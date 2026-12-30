@@ -73,6 +73,7 @@ Every pane shares two lines: **boxes start 14px in** (`--inset-box`) and **text 
 
 - **Form rows** (`FormSection`, `FormGroup`, `FormRow`): label left, control right, 46px rows, no hairlines, border or shadow. Used for Settings, the rule editor, filters and test results. The group's own buttons sit below it, right-aligned. This is the only rounded container allowed in content.
 - **Source list** (`SourceList.css`): 60px rows with a semibold name and a secondary detail line.
+- **Sidebar toggle**: a bare secondary icon with no background. It sits at the sidebar's trailing edge when open and beside the traffic lights when closed.
 - **Sidebar**: proxy name, address and switch on top, then Intercept, History, Rules, a gap, and Settings.
 - **History table**: host leads in semibold, 38px rows. Selection is solid blue while the table has focus and gray when it does not.
 - **Rule conditions** read as a sentence: `Host` `does not contain` `value`. Negation lives in the operator.

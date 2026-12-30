@@ -81,6 +81,14 @@ export function AppShell({
         !windowFocused && "app-shell--inactive",
       )}
     >
+      <Button
+        variant="borderless"
+        className="app-shell__sidebar-toggle"
+        aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+        title="Toggle sidebar (Cmd+\)"
+        leadingIcon={<Icon name={sidebarCollapsed ? "sidebar" : "sidebarSolid"} />}
+        onClick={onToggleSidebar}
+      />
       <aside
         className="app-shell__sidebar"
         aria-label="Workspace navigation"
@@ -140,12 +148,6 @@ export function AppShell({
       <div className="app-shell__main">
         <header className="app-shell__toolbar" data-tauri-drag-region>
           <div className="app-shell__toolbar-left" data-tauri-drag-region>
-            <Button
-              aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
-              title="Toggle sidebar (Cmd+\)"
-              leadingIcon={<Icon name={sidebarCollapsed ? "sidebar" : "sidebarSolid"} />}
-              onClick={onToggleSidebar}
-            />
             <div className="app-shell__heading" data-tauri-drag-region>
               <h1 className="app-shell__title" data-tauri-drag-region>
                 {viewTitle}
