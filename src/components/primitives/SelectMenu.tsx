@@ -223,7 +223,7 @@ export function SelectMenu<T extends string>({
           {selectedOption !== undefined ? selectedOption.label : placeholder}
         </span>
         <span className="select-menu__indicator" aria-hidden="true">
-          <Icon name="chevronsUpDown" size={14} strokeWidth={2.4} />
+          <Icon name="chevronsUpDown" />
         </span>
       </button>
 
@@ -263,7 +263,7 @@ export function SelectMenu<T extends string>({
                     onClick={() => selectOption(optionIndex)}
                   >
                     <span className="menu-panel__leading" aria-hidden="true">
-                      {isSelected ? <Icon name="check" size={15} strokeWidth={2.6} /> : null}
+                      {isSelected ? <Icon name="check" /> : null}
                     </span>
                     <span className="menu-panel__label">{option.label}</span>
                   </button>

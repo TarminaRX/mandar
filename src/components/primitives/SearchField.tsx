@@ -41,7 +41,7 @@ export function SearchField({
       )}
     >
       <span className="search-field__leading" aria-hidden="true">
-        <Icon name="search" size={17} strokeWidth={2.1} />
+        <Icon name="search" />
       </span>
       <input
         type="search"
@@ -63,7 +63,7 @@ export function SearchField({
           disabled={disabled}
           onClick={handleClear}
         >
-          <Icon name="close" size={9} strokeWidth={3} />
+          <Icon name="close" />
         </button>
       ) : null}
     </div>

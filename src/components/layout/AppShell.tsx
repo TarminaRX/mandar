@@ -27,13 +27,14 @@ interface NavigationItem {
   readonly view: WorkspaceView;
   readonly label: string;
   readonly icon: IconName;
+  readonly activeIcon: IconName;
 }
 
 const NAVIGATION_ITEMS: readonly NavigationItem[] = [
-  { view: "intercept", label: "Intercept", icon: "intercept" },
-  { view: "history", label: "History", icon: "history" },
-  { view: "rules", label: "Rules", icon: "rules" },
-  { view: "settings", label: "Settings", icon: "settings" },
+  { view: "intercept", label: "Intercept", icon: "intercept", activeIcon: "interceptSolid" },
+  { view: "history", label: "History", icon: "history", activeIcon: "historySolid" },
+  { view: "rules", label: "Rules", icon: "rules", activeIcon: "rulesSolid" },
+  { view: "settings", label: "Settings", icon: "settings", activeIcon: "settingsSolid" },
 ];
 
 export function AppShell({
@@ -123,15 +124,7 @@ export function AppShell({
                 aria-current={isActive ? "page" : undefined}
                 onClick={() => onSelectView(item.view)}
               >
-                <span
-                  className={classNames(
-                    "app-shell__nav-badge",
-                    `app-shell__nav-badge--${item.view}`,
-                  )}
-                  aria-hidden="true"
-                >
-                  <Icon name={item.icon} size={17} strokeWidth={2.2} />
-                </span>
+                <Icon name={isActive ? item.activeIcon : item.icon} className="app-shell__nav-icon" />
                 <span className="app-shell__nav-label">{item.label}</span>
                 {item.view === "intercept" && pendingInterceptCount > 0 ? (
                   <span className="app-shell__nav-count tabular-nums">
@@ -150,7 +143,7 @@ export function AppShell({
             <Button
               aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
               title="Toggle sidebar (Cmd+\)"
-              leadingIcon={<Icon name="sidebar" size={19} strokeWidth={1.9} />}
+              leadingIcon={<Icon name={sidebarCollapsed ? "sidebar" : "sidebarSolid"} />}
               onClick={onToggleSidebar}
             />
             <div className="app-shell__heading" data-tauri-drag-region>

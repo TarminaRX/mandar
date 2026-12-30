@@ -1,5 +1,5 @@
 .flow-table {
-  --flow-columns: 76px minmax(130px, 1.1fr) 90px minmax(120px, 2fr) 72px 88px 92px 86px;
+  --flow-columns: 82px minmax(130px, 1.1fr) 90px minmax(120px, 2fr) 72px 88px 92px 86px;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -30,7 +30,7 @@
   display: grid;
   grid-template-columns: var(--flow-columns);
   flex-shrink: 0;
-  min-width: 754px;
+  min-width: 760px;
   height: var(--row-height);
   padding: 0 14px;
   background: var(--bg-primary);
@@ -43,7 +43,7 @@
   position: relative;
   flex-shrink: 0;
   width: 100%;
-  min-width: 754px;
+  min-width: 760px;
 }
 
 .flow-table__row {
@@ -101,6 +101,10 @@
 
 .flow-table__cell--secondary {
   color: var(--label-secondary);
+}
+
+.flow-table__id {
+  min-width: 36px;
 }
 
 .flow-table__modified {

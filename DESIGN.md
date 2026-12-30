@@ -56,7 +56,7 @@ Setting labels use sentence case. Buttons, menus and titles use Title Case. Appl
 
 ### Edge lines
 
-Every pane shares two lines: **boxes start 14px in** (`--inset-box`) and **text starts 28px in** (`--inset-text`). The sidebar has its own: icons at 22px, labels at 60px, trailing items 22px from the edge. The toolbar is 64px tall and its centre line is the traffic lights' centre (`trafficLightPosition` in `tauri.conf.json`).
+Every pane shares two lines: **boxes start 14px in** (`--inset-box`) and **text starts 28px in** (`--inset-text`). The sidebar has its own: icons at 22px, 17px labels at 58px, trailing items 22px from the edge. The toolbar is 64px tall and its centre line is the traffic lights' centre (`trafficLightPosition` in `tauri.conf.json`).
 
 ### Controls
 
@@ -80,7 +80,7 @@ Every pane shares two lines: **boxes start 14px in** (`--inset-box`) and **text 
 
 ### Icons
 
-Drawn in `Icon.tsx` on a 24-unit grid with round caps and joins. Default stroke is 1.9. Sidebar glyphs render at 17px with a 2.2 stroke, white on a 26px badge with a 7px radius. Empty states render at 56px with a 1.9 stroke. The gear is the one solid glyph, because an outlined gear fills in at sidebar size.
+Bare, single-color icons in the text color: outline by default, solid when their view is open. No colored tiles. Each is drawn at the exact size it is shown. `ICONS.md` holds the drawing rules.
 
 ## 5. Mandatory Guardrails (`AGENTS.md`)
 

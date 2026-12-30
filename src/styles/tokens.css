@@ -45,11 +45,6 @@
   --accent-red: #c8372d;
   --on-accent: #ffffff;
 
-  --sidebar-icon-intercept: #0a84ff;
-  --sidebar-icon-history: #5e5ce6;
-  --sidebar-icon-rules: #f0920e;
-  --sidebar-icon-neutral: #8e8e93;
-
   --http-status-4xx: #a65f00;
   --http-status-5xx: #c8372d;
 
@@ -114,11 +109,6 @@
   --accent-blue-tint: rgba(6, 125, 255, 0.24);
   --accent-red: #f0857b;
   --on-accent: #ffffff;
-
-  --sidebar-icon-intercept: #0a8cff;
-  --sidebar-icon-history: #6462e4;
-  --sidebar-icon-rules: #f0970f;
-  --sidebar-icon-neutral: #77757a;
 
   --http-status-4xx: #dfab6a;
   --http-status-5xx: #f0857b;
@@ -185,11 +175,6 @@
     --accent-blue-tint: rgba(6, 125, 255, 0.24);
     --accent-red: #f0857b;
     --on-accent: #ffffff;
-
-    --sidebar-icon-intercept: #0a8cff;
-    --sidebar-icon-history: #6462e4;
-    --sidebar-icon-rules: #f0970f;
-    --sidebar-icon-neutral: #77757a;
 
     --http-status-4xx: #dfab6a;
     --http-status-5xx: #f0857b;

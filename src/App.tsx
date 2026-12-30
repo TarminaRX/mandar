@@ -757,7 +757,7 @@ export function App(): ReactElement {
             <Button
               variant="borderless"
               aria-label="Dismiss message"
-              leadingIcon={<Icon name="close" size={11} strokeWidth={2.4} />}
+              leadingIcon={<Icon name="close" />}
               onClick={() => setStatusNotice(null)}
             />
           </div>

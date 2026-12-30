@@ -75,10 +75,12 @@
 .app-shell__nav-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 42px;
-  padding: 0 10px;
+  gap: 14px;
+  height: 46px;
+  padding: 0 10px 0 8px;
   border-radius: var(--radius-row);
+  font-size: var(--text-heading);
+  line-height: var(--leading-heading);
   text-align: left;
 }
 
@@ -92,34 +94,11 @@
 
 .app-shell__nav-item.is-active {
   background: var(--bg-sidebar-selected);
-  font-weight: var(--weight-emphasis);
+  font-weight: var(--weight-title);
 }
 
-.app-shell__nav-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.app-shell__nav-icon {
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  color: var(--on-accent);
-}
-
-.app-shell__nav-badge--intercept {
-  background: var(--sidebar-icon-intercept);
-}
-
-.app-shell__nav-badge--history {
-  background: var(--sidebar-icon-history);
-}
-
-.app-shell__nav-badge--rules {
-  background: var(--sidebar-icon-rules);
-}
-
-.app-shell__nav-badge--settings {
-  background: var(--sidebar-icon-neutral);
 }
 
 .app-shell__nav-label {
@@ -130,6 +109,8 @@
 .app-shell__nav-count {
   flex-shrink: 0;
   color: var(--label-secondary);
+  font-size: var(--text-body);
+  font-weight: var(--weight-body);
 }
 
 .app-shell__main {
@@ -215,6 +196,7 @@
 
 .app-shell__toolbar-actions {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;

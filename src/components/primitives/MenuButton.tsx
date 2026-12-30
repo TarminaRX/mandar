@@ -38,7 +38,7 @@ export function MenuButton({ items, onSelect, ariaLabel }: MenuButtonProps): Rea
         aria-haspopup="menu"
         aria-expanded={menuOrigin !== null}
         title={ariaLabel}
-        leadingIcon={<Icon name="ellipsis" size={18} />}
+        leadingIcon={<Icon name="ellipsis" />}
         onClick={toggleMenu}
       />
       <ContextMenu

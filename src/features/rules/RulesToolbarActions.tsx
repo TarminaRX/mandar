@@ -95,7 +95,7 @@ export function RulesToolbarActions({ workspace }: RulesToolbarActionsProps): Re
       <Button
         aria-label="New rule"
         title="New Rule"
-        leadingIcon={<Icon name="plus" size={19} />}
+        leadingIcon={<Icon name="plus" />}
         onClick={workspace.createNewRule}
       />
 

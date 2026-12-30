@@ -161,7 +161,7 @@ export function InterceptView({
           />
         ) : (
           <EmptyState
-            icon={<Icon name="intercept" size={56} strokeWidth={1.9} />}
+            icon={<Icon name="interceptLarge" />}
             title={interceptEnabled ? "Nothing Paused" : "Intercept Is Off"}
             subtitle={
               interceptEnabled

@@ -222,10 +222,10 @@ export function VirtualFlowTable({
                     role="gridcell"
                     className="flow-table__cell flow-table__cell--id flow-table__cell--secondary"
                   >
-                    <span className="tabular-nums">{flow.id}</span>
+                    <span className="flow-table__id tabular-nums">{flow.id}</span>
                     {isModified ? (
                       <span className="flow-table__modified" title="Modified">
-                        <Icon name="edit" size={13} strokeWidth={2.2} />
+                        <Icon name="pencil" />
                       </span>
                     ) : null}
                   </div>

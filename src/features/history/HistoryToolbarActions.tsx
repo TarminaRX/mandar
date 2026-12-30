@@ -297,7 +297,7 @@ export function HistoryToolbarActions({
           aria-haspopup="dialog"
           aria-expanded={filterOpen}
           title="Filter"
-          leadingIcon={<Icon name="filter" size={19} strokeWidth={2.1} />}
+          leadingIcon={<Icon name="filter" />}
           onClick={() => setFilterOpen((current) => !current)}
         />
       </div>

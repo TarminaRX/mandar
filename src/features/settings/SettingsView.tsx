@@ -582,7 +582,7 @@ export function SettingsView({
                 <Button
                   disabled={passthroughBusy}
                   aria-label={`Remove ${host}`}
-                  leadingIcon={<Icon name="minus" size={16} />}
+                  leadingIcon={<Icon name="minus" />}
                   onClick={() => {
                     void savePassthroughHosts(
                       draft.tlsPassthroughHosts.filter(

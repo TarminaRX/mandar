@@ -187,8 +187,6 @@ export function RuleTester({
         >
           <Icon
             name="chevronRight"
-            size={13}
-            strokeWidth={2.8}
             className={classNames("rule-tester__chevron", expanded && "is-expanded")}
           />
           Test Rules

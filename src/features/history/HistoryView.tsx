@@ -302,7 +302,7 @@ export function HistoryView({
       <div className="history-view__body">
         {flows.length === 0 ? (
           <EmptyState
-            icon={<Icon name="history" size={56} strokeWidth={1.9} />}
+            icon={<Icon name="historyLarge" />}
             title={hasActiveFilters ? "No Results" : "No Traffic"}
             subtitle={
               hasActiveFilters

@@ -296,7 +296,7 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
                     />
                   ) : (
                     <EmptyState
-                      icon={<Icon name="rules" size={56} strokeWidth={1.9} />}
+                      icon={<Icon name="rulesLarge" />}
                       title={rules.length === 0 ? "No Rules" : "No Selection"}
                       subtitle={
                         rules.length === 0
