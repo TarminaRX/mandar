@@ -146,16 +146,12 @@ export function AppShell({
       </aside>
 
       <div className="app-shell__main">
-        <header className="app-shell__toolbar" data-tauri-drag-region>
-          <div className="app-shell__toolbar-left" data-tauri-drag-region>
-            <div className="app-shell__heading" data-tauri-drag-region>
-              <h1 className="app-shell__title" data-tauri-drag-region>
-                {viewTitle}
-              </h1>
+        <header className="app-shell__toolbar" data-tauri-drag-region="deep">
+          <div className="app-shell__toolbar-left">
+            <div className="app-shell__heading">
+              <h1 className="app-shell__title">{viewTitle}</h1>
               {viewSubtitle !== null ? (
-                <span className="app-shell__subtitle tabular-nums" data-tauri-drag-region>
-                  {viewSubtitle}
-                </span>
+                <span className="app-shell__subtitle tabular-nums">{viewSubtitle}</span>
               ) : null}
             </div>
             {titleAccessory}

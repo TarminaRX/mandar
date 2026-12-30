@@ -306,7 +306,11 @@ export function HistoryToolbarActions({
         <MenuButton items={moreItems} onSelect={handleMoreAction} ariaLabel="More" />
       </div>
 
-      <div ref={searchWrapperRef} className="history-toolbar__search">
+      <div
+        ref={searchWrapperRef}
+        className="history-toolbar__search"
+        data-tauri-drag-region="false"
+      >
         <SearchField
           value={query.search ?? ""}
           onValueChange={handleSearchChange}
