@@ -1,5 +1,6 @@
 """Build Mandar's Tauri icons on macOS with Python 3 and Pillow."""
 
+import shutil
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,6 +10,7 @@ from PIL import Image, ImageChops, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 ICONS = ROOT / 'src-tauri/icons'
 LOGO = ROOT / 'src/assets/logo/mandar-logo@1x.png'
+VECTOR_LOGO = ROOT / 'src/assets/logo/mandar-logo.svg'
 
 
 def graphite_tile(size: int) -> Image.Image:
@@ -65,6 +67,8 @@ def main() -> None:
     icons[128].save(ICONS / '128x128.png')
     icons[256].save(ICONS / '128x128@2x.png')
     icons[512].save(ICONS / 'icon.png')
+    # macOS 26 and later put any other icon format on a light plate.
+    shutil.copy(VECTOR_LOGO, ICONS / 'Mandar.icon/Assets')
 
 
 if __name__ == '__main__':

@@ -52,5 +52,5 @@ Point sizes are the ones SwiftUI uses, measured on macOS 27. The canvas and its 
 - **Selected state:** swap to the `.fill` symbol and make the label semibold. `switch.2` has no `.fill`, so Rules keeps its symbol.
 - **No `size` or `weight` props.** Apple draws each size and weight differently, so a new size gets a new export.
 - **Sidebar button:** custom, with its left panel filled while the sidebar is open.
-- **The app icon** uses Mandar's 32x32 pixel-art crowned helm from `src/assets/logo/`, with generated app icons in `src-tauri/icons/`.
+- **The app icon** uses Mandar's 32x32 pixel-art crowned helm from `src/assets/logo/`, with generated app icons in `src-tauri/icons/`. `Mandar.icon` is the one macOS 26 and later show, and building it needs Xcode 26. Any other format gets a light plate around it there. The PNGs are for older versions.
 - **License:** Apple allows SF Symbols only in software for Apple platforms. A Windows or Linux build needs a different set.
