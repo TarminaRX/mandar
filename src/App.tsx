@@ -661,7 +661,15 @@ export function App(): ReactElement {
   let toolbarActions: ReactNode = null;
   let titleControl: ReactNode = null;
   if (activeView === "intercept") {
-    toolbarActions = <InterceptToolbarActions session={interceptSession} />;
+    toolbarActions = (
+      <InterceptToolbarActions
+        session={interceptSession}
+        interceptEnabled={interceptEnabled}
+        onInterceptEnabledChange={(enabled) => {
+          void handleSetIntercept(enabled);
+        }}
+      />
+    );
     // Remounting once the saved state loads keeps the title from shimmering at launch.
     titleControl = (
       <InterceptTitleSwitch
@@ -696,8 +704,8 @@ export function App(): ReactElement {
           <InterceptView
             session={interceptSession}
             interceptEnabled={interceptEnabled}
-            onEnableIntercept={() => {
-              void handleSetIntercept(true);
+            onInterceptEnabledChange={(enabled) => {
+              void handleSetIntercept(enabled);
             }}
           />
         );

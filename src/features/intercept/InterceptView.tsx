@@ -15,12 +15,18 @@ import "./InterceptView.css";
 
 export interface InterceptToolbarActionsProps {
   readonly session: InterceptSession;
+  readonly interceptEnabled: boolean;
+  readonly onInterceptEnabledChange: (enabled: boolean) => void;
 }
 
 export interface InterceptViewProps {
   readonly session: InterceptSession;
   readonly interceptEnabled: boolean;
-  readonly onEnableIntercept: () => void;
+  readonly onInterceptEnabledChange: (enabled: boolean) => void;
+}
+
+interface PendingInterceptActionsProps {
+  readonly session: InterceptSession;
 }
 
 interface PendingRowText {
@@ -46,9 +52,9 @@ function describePending(pending: PendingIntercept): PendingRowText {
   return { title: host, detail: `${statusLabel} ${path}` };
 }
 
-export function InterceptToolbarActions({
+function PendingInterceptActions({
   session,
-}: InterceptToolbarActionsProps): ReactElement | null {
+}: PendingInterceptActionsProps): ReactElement | null {
   const activePending = session.activePending;
   if (activePending === null) {
     return null;
@@ -93,10 +99,35 @@ export function InterceptToolbarActions({
   );
 }
 
+export function InterceptToolbarActions({
+  session,
+  interceptEnabled,
+  onInterceptEnabledChange,
+}: InterceptToolbarActionsProps): ReactElement {
+  const actionLabel = interceptEnabled ? "Turn Off Intercept" : "Turn On Intercept";
+
+  return (
+    <>
+      <PendingInterceptActions session={session} />
+      <Button
+        aria-label={actionLabel}
+        title={`${actionLabel} (Cmd+I)`}
+        leadingIcon={
+          <span className={classNames("intercept-toggle-icon", interceptEnabled && "is-on")}>
+            <Icon name="play" />
+            <Icon name="pause" />
+          </span>
+        }
+        onClick={() => onInterceptEnabledChange(!interceptEnabled)}
+      />
+    </>
+  );
+}
+
 export function InterceptView({
   session,
   interceptEnabled,
-  onEnableIntercept,
+  onInterceptEnabledChange,
 }: InterceptViewProps): ReactElement {
   const activePending = session.activePending;
 
@@ -169,9 +200,9 @@ export function InterceptView({
                 : "Turn it on to pause and edit requests"
             }
             action={
-              !interceptEnabled ? (
-                <Button onClick={onEnableIntercept}>Turn On</Button>
-              ) : null
+              <Button onClick={() => onInterceptEnabledChange(!interceptEnabled)}>
+                {interceptEnabled ? "Turn Off" : "Turn On"}
+              </Button>
             }
           />
         )}

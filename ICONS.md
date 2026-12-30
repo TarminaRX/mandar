@@ -38,6 +38,7 @@ Point sizes are the ones SwiftUI uses, measured on macOS 27. The canvas and its 
 | Settings | `gearshape`, `gearshape.fill` |
 | Filter | `line.3.horizontal.decrease` |
 | More | `ellipsis` |
+| Turn Intercept on, off | `play.fill`, `pause.fill` |
 | Add, remove | `plus`, `minus` |
 | Search, clear | `magnifyingglass`, `xmark.circle.fill` |
 | Close | `xmark` |

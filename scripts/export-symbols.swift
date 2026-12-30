@@ -28,6 +28,8 @@ let symbolExports: [SymbolExport] = [
     SymbolExport(glyphName: "filter", symbolName: "line.3.horizontal.decrease", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "ellipsis", symbolName: "ellipsis", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "plus", symbolName: "plus", canvas: 20, pointSize: 17, weight: .regular),
+    SymbolExport(glyphName: "play", symbolName: "play.fill", canvas: 20, pointSize: 17, weight: .regular),
+    SymbolExport(glyphName: "pause", symbolName: "pause.fill", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "plusSmall", symbolName: "plus", canvas: 16, pointSize: 13, weight: .regular),
     SymbolExport(glyphName: "minus", symbolName: "minus", canvas: 16, pointSize: 13, weight: .regular),
     SymbolExport(glyphName: "search", symbolName: "magnifyingglass", canvas: 16, pointSize: 13, weight: .regular),

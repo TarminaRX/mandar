@@ -74,7 +74,7 @@ Added 2026-12-30:
 - **Toolbar groups**: neighboring icon buttons share one glass capsule (`app-shell__toolbar-group`), as SwiftUI does.
 - **Pointer**: the arrow everywhere. Buttons never show the web hand.
 - **Switch**: 36x16px track, 21x14px thumb, blue when on.
-- **Intercept switch**: the page title is the switch. White when off, muted green (`--accent-green`) when on, with a shimmer that wipes the new color across the text each way. Green is used nowhere else.
+- **Intercept switch**: the page title is the switch. White when off, muted green (`--accent-green`) when on, with a shimmer that wipes the new color across the text each way. Green is used nowhere else. A play / pause button at the trailing end of the toolbar does the same job and never moves: Drop and Forward appear before it. The empty state repeats it as `Turn On` or `Turn Off`.
 - **Popup** (`SelectMenu`): `filled` in editors, `plain` (secondary value plus chevrons) at the end of a form row.
 - **Segmented control**: a neutral segment that fills the height of its track. Never blue.
 - **Toggle buttons** (`Aa`, `Regex`, `Pretty`): a normal button with `aria-pressed`.

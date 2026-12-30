@@ -19,3 +19,20 @@
   min-height: 0;
   overflow: hidden;
 }
+
+.intercept-toggle-icon {
+  display: grid;
+}
+
+.intercept-toggle-icon > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--motion-control),
+    transform var(--motion-control);
+}
+
+.intercept-toggle-icon.is-on > :first-child,
+.intercept-toggle-icon:not(.is-on) > :last-child {
+  opacity: 0;
+  transform: scale(0.6);
+}
