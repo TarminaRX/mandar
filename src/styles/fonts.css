@@ -1,5 +1,26 @@
+@font-face {
+  font-family: "GeistMono Nerd Font Mono";
+  src: url("../assets/fonts/GeistMonoNerdFontMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "GeistMono Nerd Font Mono";
+  src: url("../assets/fonts/GeistMonoNerdFontMono-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "GeistMono Nerd Font Mono";
+  src: url("../assets/fonts/GeistMonoNerdFontMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+}
+
 :root {
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", system-ui, sans-serif;
-  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+  --font-mono: "GeistMono Nerd Font Mono", "SF Mono", ui-monospace, Menlo, Monaco, monospace;
 }

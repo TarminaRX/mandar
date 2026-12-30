@@ -188,6 +188,12 @@ function detectBodyLanguage(mimeType: string | null): CodeLanguage {
   if (mediaType.includes("xml") || mediaType.includes("svg")) {
     return "xml";
   }
+  if (mediaType.includes("css")) {
+    return "css";
+  }
+  if (mediaType.includes("javascript") || mediaType.includes("ecmascript")) {
+    return "javascript";
+  }
   return "text";
 }
 

@@ -1,16 +1,7 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { html } from "@codemirror/lang-html";
-import { json } from "@codemirror/lang-json";
-import { xml } from "@codemirror/lang-xml";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import {
-  HighlightStyle,
-  StreamLanguage,
-  bracketMatching,
-  syntaxHighlighting,
-  type StringStream,
-} from "@codemirror/language";
+import { bracketMatching, indentService } from "@codemirror/language";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
   EditorView,
@@ -23,11 +14,12 @@ import {
   lineNumbers,
   placeholder as codeMirrorPlaceholder,
 } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
 import { classNames } from "../primitives/classNames";
+import { shikiHighlighting } from "./shikiHighlighting";
+import type { HighlightLanguage } from "./shikiHighlighter";
 import "./CodeEditor.css";
 
-export type CodeLanguage = "json" | "html" | "xml" | "http" | "text";
+export type CodeLanguage = HighlightLanguage | "text";
 
 export interface CodeEditorProps {
   readonly value: string;
@@ -39,126 +31,15 @@ export interface CodeEditorProps {
   readonly className?: string;
 }
 
-interface HttpStreamState {
-  kind: "start" | "request-line" | "status-line" | "headers" | "body";
-  lineIndex: number;
-}
-
-function tokenizeHttpLine(stream: StringStream, state: HttpStreamState): string | null {
-  if (stream.sol()) {
-    state.lineIndex += 1;
-
-    if (state.kind === "start") {
-      if (stream.match(/^HTTP\/[\d.]+/)) {
-        state.kind = "status-line";
-        return "punctuation";
-      }
-      if (stream.match(/^[A-Z][A-Z0-9_-]*(?=\s)/)) {
-        state.kind = "request-line";
-        return "keyword";
-      }
-      if (stream.match(/^\S+/)) {
-        state.kind = "request-line";
-        return null;
-      }
-      stream.skipToEnd();
-      return null;
-    }
-
-    if (state.kind === "request-line" || state.kind === "status-line") {
-      state.kind = "headers";
-    }
-
-    if (state.kind === "headers") {
-      if (stream.match(/^\s*$/)) {
-        state.kind = "body";
-        stream.skipToEnd();
-        return null;
-      }
-      if (stream.match(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+(?=:)/)) {
-        return "propertyName";
-      }
-      if (stream.match(/^:\s*/)) {
-        return "punctuation";
-      }
-      stream.skipToEnd();
-      return null;
-    }
-
-    if (state.kind === "body") {
-      stream.skipToEnd();
-      return null;
-    }
+const indentAfterOpenBracket = indentService.of((context, position) => {
+  const line = context.state.doc.lineAt(position);
+  const textBeforePosition = line.text.slice(0, position - line.from);
+  if (!/[[{]\s*$/.test(textBeforePosition)) {
+    return null;
   }
-
-  if (state.kind === "request-line") {
-    if (stream.match(/^\s+/)) {
-      return null;
-    }
-    if (stream.match(/^HTTP\/[\d.]+/)) {
-      return "punctuation";
-    }
-    if (stream.match(/^\S+/)) {
-      return null;
-    }
-  }
-
-  if (state.kind === "status-line") {
-    if (stream.match(/^\s+/)) {
-      return null;
-    }
-    if (stream.match(/^\d{3}/)) {
-      return "keyword";
-    }
-    if (stream.match(/^\S+/)) {
-      return null;
-    }
-  }
-
-  stream.next();
-  return null;
-}
-
-const httpLanguage = StreamLanguage.define<HttpStreamState>({
-  name: "http",
-  blankLine: (state) => {
-    state.kind = "body";
-  },
-  startState: () => ({ kind: "start", lineIndex: -1 }),
-  token: tokenizeHttpLine,
+  const lineIndent = context.countColumn(line.text, line.text.search(/\S/));
+  return lineIndent + context.unit;
 });
-
-const appleHighlightStyle = HighlightStyle.define([
-  { tag: tags.keyword, color: "var(--label-primary)", fontWeight: "700" },
-  {
-    tag: [tags.atom, tags.number, tags.integer, tags.float, tags.bool, tags.null],
-    color: "var(--syntax-number)",
-  },
-  {
-    tag: [tags.string, tags.attributeValue, tags.regexp, tags.escape],
-    color: "var(--syntax-string)",
-  },
-  {
-    tag: [tags.propertyName, tags.typeName, tags.className, tags.namespace],
-    color: "var(--syntax-property)",
-  },
-  {
-    tag: [tags.tagName, tags.labelName],
-    color: "var(--syntax-tag)",
-  },
-  { tag: tags.attributeName, color: "var(--syntax-property)" },
-  {
-    tag: [tags.comment, tags.docString, tags.meta],
-    color: "var(--label-tertiary)",
-    fontStyle: "italic",
-  },
-  {
-    tag: [tags.punctuation, tags.operator, tags.bracket],
-    color: "var(--label-secondary)",
-  },
-  { tag: tags.variableName, color: "var(--label-primary)" },
-  { tag: tags.invalid, color: "var(--syntax-invalid)" },
-]);
 
 const editorTheme = EditorView.theme({
   "&": {
@@ -250,18 +131,10 @@ const editorTheme = EditorView.theme({
 });
 
 function resolveLanguageExtension(language: CodeLanguage): Extension {
-  switch (language) {
-    case "json":
-      return json();
-    case "html":
-      return html();
-    case "xml":
-      return xml();
-    case "http":
-      return httpLanguage;
-    case "text":
-      return [];
+  if (language === "text") {
+    return [];
   }
+  return shikiHighlighting(language);
 }
 
 export function CodeEditor({
@@ -319,7 +192,7 @@ export function CodeEditor({
       bracketMatching(),
       highlightSelectionMatches(),
       keymap.of([...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
-      syntaxHighlighting(appleHighlightStyle),
+      indentAfterOpenBracket,
       editorTheme,
       languageCompartmentRef.current.of(resolveLanguageExtension(languageRef.current)),
       readOnlyCompartmentRef.current.of([
