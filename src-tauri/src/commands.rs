@@ -2,8 +2,8 @@ use std::path::Path;
 
 use proxy_core::{
     CaAuthority, CaExportFormat, CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery,
-    FlowSummary, InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept, ProxyConfig,
-    ProxyStatus, RewriteRule, RuleId, RuleTestInput, RuleTestResult,
+    FlowSummary, ImpersonationProfileInfo, InterceptDecision, InterceptEvent, InterceptRule,
+    PendingIntercept, ProxyConfig, ProxyStatus, RewriteRule, RuleId, RuleTestInput, RuleTestResult,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -43,6 +43,12 @@ pub async fn update_proxy_config(
         .update_config(config)
         .await
         .map_err(IpcError::from)
+}
+
+/// Empty when the app was built without browser impersonation.
+#[tauri::command]
+pub fn list_impersonation_profiles(state: State<'_, AppState>) -> Vec<ImpersonationProfileInfo> {
+    state.proxy_service.impersonation_profiles()
 }
 
 #[tauri::command]

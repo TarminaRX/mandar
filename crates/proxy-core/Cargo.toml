@@ -3,11 +3,16 @@ name = "proxy-core"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+impersonate = ["dep:curl-impersonate-sys", "dep:futures-util", "dep:webpki-root-certs"]
+
 [dependencies]
 base64 = "0.22"
 brotli = "9"
 bytes = "1"
+curl-impersonate-sys = { path = "../curl-impersonate-sys", optional = true }
 dashmap = "6"
+futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
 globset = "0.4"
 hex = "0.4"
 http = "1"
@@ -31,6 +36,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 tracing = { version = "0.1", features = ["release_max_level_off"] }
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
+webpki-root-certs = { version = "1", optional = true }
 webpki-roots = "1"
 x509-parser = "0.18"
 zstd = { version = "0.14", default-features = false, features = ["thin"] }

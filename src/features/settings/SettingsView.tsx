@@ -29,6 +29,7 @@ import type {
 } from "../../domain/types";
 import { isTauriRuntime } from "../../ipc/client";
 import { exportCaCert, regenerateCaCert, updateProxyConfig } from "../../ipc/proxy";
+import { ImpersonationSection } from "./ImpersonationSection";
 import { KeychainRow } from "./KeychainRow";
 import "./SettingsView.css";
 
@@ -273,6 +274,11 @@ export function SettingsView({
     onProxyConfigUpdated(result.value);
   }
 
+  function handleImpersonationSaved(savedConfig: ProxyConfig): void {
+    setDraft((previous) => ({ ...previous, impersonation: savedConfig.impersonation }));
+    onProxyConfigUpdated(savedConfig);
+  }
+
   async function savePassthroughHosts(nextHosts: readonly string[]): Promise<void> {
     const configForSave: ProxyConfig = {
       ...proxyConfig,
@@ -484,6 +490,12 @@ export function SettingsView({
             </FormRow>
           </FormGroup>
         </FormSection>
+
+        <ImpersonationSection
+          proxyConfig={proxyConfig}
+          onSaved={handleImpersonationSaved}
+          onError={onError}
+        />
 
         <FormSection
           title="Certificate"

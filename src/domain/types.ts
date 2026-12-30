@@ -184,6 +184,22 @@ export interface RewriteRule {
   readonly actions: readonly RewriteAction[];
 }
 
+export type ImpersonationProfile = string & { readonly __brand: "ImpersonationProfile" };
+
+export type ImpersonatedBrowser =
+  | { readonly kind: "matchClient" }
+  | { readonly kind: "profile"; readonly profile: ImpersonationProfile };
+
+export interface ImpersonationConfig {
+  readonly enabled: boolean;
+  readonly browser: ImpersonatedBrowser;
+}
+
+export interface ImpersonationProfileInfo {
+  readonly profile: ImpersonationProfile;
+  readonly label: string;
+}
+
 export interface ProxyConfig {
   readonly listenHost: string;
   readonly listenPort: number;
@@ -191,6 +207,7 @@ export interface ProxyConfig {
   readonly allowInsecureUpstreamTls: boolean;
   readonly tlsPassthroughHosts: readonly string[];
   readonly interceptEnabled: boolean;
+  readonly impersonation: ImpersonationConfig;
 }
 
 export interface CaInfo {

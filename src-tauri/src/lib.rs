@@ -74,6 +74,7 @@ pub fn run() {
             commands::get_proxy_status,
             commands::get_proxy_config,
             commands::update_proxy_config,
+            commands::list_impersonation_profiles,
             commands::get_ca_info,
             commands::export_ca_cert,
             commands::regenerate_ca_cert,

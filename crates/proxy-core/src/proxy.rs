@@ -9,22 +9,12 @@ use http::uri::Uri;
 use http::{Method, Request, Response, StatusCode, Version};
 use http_body_util::BodyExt;
 use hudsucker::{Body, HttpContext, HttpHandler, RequestOrResponse};
-use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::client::legacy::Client;
-use hyper_util::rt::TokioExecutor;
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::CryptoProvider;
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{
-    ClientConfig, DigitallySignedStruct, Error as RustlsError, RootCertStore, SignatureScheme,
-};
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::ca::{ring_crypto_provider, CaAuthority, CaExportFormat};
+use crate::ca::{CaAuthority, CaExportFormat};
 use crate::error::ProxyError;
 use crate::intercept::InterceptQueue;
 use crate::pipeline::{run_storage_blocking, FlowBatcher, Pipeline, RequestOutcome};
@@ -32,8 +22,12 @@ use crate::rules;
 use crate::storage::Storage;
 use crate::types::{
     CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery, FlowSummary, HttpHeader,
-    InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept, ProxyConfig, ProxyStatus,
-    RewriteRule, RuleId, RuleTestInput, RuleTestResult,
+    ImpersonationProfileInfo, InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept,
+    ProxyConfig, ProxyStatus, RewriteRule, RuleId, RuleTestInput, RuleTestResult,
+};
+use crate::upstream::{
+    available_impersonation_profiles, build_upstream_https_connector, headers_from_http,
+    UpstreamRequest, UpstreamTransport,
 };
 
 const FLOW_BATCH_INTERVAL_MS: u64 = 50;
@@ -46,8 +40,6 @@ const MAGIC_CERT_DER_PATH: &str = "/cert.der";
 const PEM_CONTENT_TYPE: &str = "application/x-pem-file";
 const DER_CONTENT_TYPE: &str = "application/pkix-cert";
 const TEXT_CONTENT_TYPE: &str = "text/plain; charset=utf-8";
-
-type UpstreamClient = Client<HttpsConnector<HttpConnector>, Body>;
 
 #[derive(Clone)]
 pub struct ProxyService {
@@ -216,8 +208,17 @@ impl ProxyService {
         self.inner.pipeline.read_config()
     }
 
+    pub fn impersonation_profiles(&self) -> Vec<ImpersonationProfileInfo> {
+        available_impersonation_profiles()
+    }
+
     pub async fn update_config(&self, config: ProxyConfig) -> Result<ProxyConfig, ProxyError> {
         validate_service_config(&config)?;
+        if config.impersonation.enabled && available_impersonation_profiles().is_empty() {
+            return Err(ProxyError::Validation(
+                "browser impersonation is not included in this build".to_owned(),
+            ));
+        }
         self.persist_config(&config).await?;
 
         let previous = self.inner.pipeline.read_config();
@@ -229,7 +230,8 @@ impl ProxyService {
 
         let listener_changed = previous.listen_host != config.listen_host
             || previous.listen_port != config.listen_port
-            || previous.allow_insecure_upstream_tls != config.allow_insecure_upstream_tls;
+            || previous.allow_insecure_upstream_tls != config.allow_insecure_upstream_tls
+            || previous.impersonation != config.impersonation;
 
         if listener_changed && self.status().running {
             self.stop().await?;
@@ -442,13 +444,13 @@ impl ProxyService {
         let bound_port = local_address.port();
 
         let connector = build_upstream_https_connector(config.allow_insecure_upstream_tls)?;
-        let client = build_upstream_client(connector.clone());
+        let upstream = UpstreamTransport::new(connector.clone(), &config)?;
         let ca = self.current_ca();
 
         let handler = ProxyHandler {
             pipeline: self.inner.pipeline.clone(),
             ca: ca.clone(),
-            client,
+            upstream,
         };
 
         let shutdown_token = CancellationToken::new();
@@ -546,7 +548,7 @@ impl ProxyService {
 struct ProxyHandler {
     pipeline: Pipeline,
     ca: CaAuthority,
-    client: UpstreamClient,
+    upstream: UpstreamTransport,
 }
 
 enum ProxyDecision {
@@ -661,21 +663,20 @@ impl ProxyHandler {
             return Ok(ProxyDecision::Respond(build_text_response(502, "")));
         }
 
-        let upstream_request =
-            match build_upstream_request(&final_method, &final_url, &final_headers, final_body) {
-                Ok(request) => request,
-                Err(error) => {
-                    return Ok(ProxyDecision::Respond(
-                        self.complete_error_response(context, error.to_string(), started_instant)
-                            .await,
-                    ));
-                }
-            };
-
-        let upstream_response = match self.client.request(upstream_request).await {
+        let upstream_request = UpstreamRequest {
+            method: final_method,
+            url: final_url,
+            headers: final_headers,
+            body: final_body,
+        };
+        let upstream_response = match self.upstream.send(upstream_request).await {
             Ok(response) => response,
             Err(error) => {
-                let message = format!("upstream request failed: {error}");
+                // `complete_error_response` adds the "proxy error" prefix itself.
+                let message = match error {
+                    ProxyError::Proxy(message) => message,
+                    other => other.to_string(),
+                };
                 return Ok(ProxyDecision::Respond(
                     self.complete_error_response(context, message, started_instant)
                         .await,
@@ -684,9 +685,9 @@ impl ProxyHandler {
         };
 
         let ttfb_ms = elapsed_ms_u64(started_instant);
-        let upstream_status = upstream_response.status().as_u16();
-        let upstream_headers = headers_from_http(upstream_response.headers());
-        let upstream_body = match upstream_response.into_body().collect().await {
+        let upstream_status = upstream_response.status;
+        let upstream_headers = upstream_response.headers;
+        let upstream_body = match upstream_response.body.collect().await {
             Ok(collected) => collected.to_bytes().to_vec(),
             Err(error) => {
                 let message = format!("failed to read upstream response body: {error}");
@@ -771,17 +772,18 @@ impl ProxyHandler {
             .to_bytes()
             .to_vec();
 
-        let upstream_request = build_upstream_request(parts.method.as_str(), &url, &headers, body)?;
         let upstream_response = self
-            .client
-            .request(upstream_request)
-            .await
-            .map_err(|error| ProxyError::Proxy(format!("upstream request failed: {error}")))?;
+            .upstream
+            .send(UpstreamRequest {
+                method: parts.method.to_string(),
+                url,
+                headers,
+                body,
+            })
+            .await?;
 
-        let status = upstream_response.status().as_u16();
-        let response_headers = headers_from_http(upstream_response.headers());
         let response_body = upstream_response
-            .into_body()
+            .body
             .collect()
             .await
             .map_err(|error| {
@@ -790,7 +792,11 @@ impl ProxyHandler {
             .to_bytes()
             .to_vec();
 
-        Ok(build_response(status, response_headers, response_body))
+        Ok(build_response(
+            upstream_response.status,
+            upstream_response.headers,
+            response_body,
+        ))
     }
 }
 
@@ -846,103 +852,6 @@ fn validate_service_config(config: &ProxyConfig) -> Result<(), ProxyError> {
     }
 
     Ok(())
-}
-
-fn build_upstream_https_connector(
-    allow_insecure_upstream_tls: bool,
-) -> Result<HttpsConnector<HttpConnector>, ProxyError> {
-    let provider = Arc::new(ring_crypto_provider());
-    let tls_builder = ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|error| {
-            ProxyError::Proxy(format!("failed to configure upstream TLS client: {error}"))
-        })?;
-
-    let client_config = if allow_insecure_upstream_tls {
-        let verifier = Arc::new(InsecureServerCertVerifier { provider });
-        tls_builder
-            .dangerous()
-            .with_custom_certificate_verifier(verifier)
-            .with_no_client_auth()
-    } else {
-        let mut root_store = RootCertStore::empty();
-        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        tls_builder
-            .with_root_certificates(root_store)
-            .with_no_client_auth()
-    };
-
-    let mut http_connector = HttpConnector::new();
-    http_connector.enforce_http(false);
-
-    let https_connector = HttpsConnectorBuilder::new()
-        .with_tls_config(client_config)
-        .https_or_http()
-        .enable_http1()
-        .enable_http2()
-        .wrap_connector(http_connector);
-
-    Ok(https_connector)
-}
-
-fn build_upstream_client(connector: HttpsConnector<HttpConnector>) -> UpstreamClient {
-    let mut client_builder = Client::builder(TokioExecutor::new());
-    client_builder
-        .http1_title_case_headers(true)
-        .http1_preserve_header_case(true);
-    client_builder.build::<_, Body>(connector)
-}
-
-#[derive(Debug)]
-struct InsecureServerCertVerifier {
-    provider: Arc<CryptoProvider>,
-}
-
-impl ServerCertVerifier for InsecureServerCertVerifier {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, RustlsError> {
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, RustlsError> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &self.provider.signature_verification_algorithms,
-        )
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, RustlsError> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &self.provider.signature_verification_algorithms,
-        )
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider
-            .signature_verification_algorithms
-            .supported_schemes()
-    }
 }
 
 fn magic_cert_response(ca: &CaAuthority, method: &str, uri: &Uri) -> Option<Response<Body>> {
@@ -1004,16 +913,6 @@ fn protocol_label(version: Version) -> String {
         _ => "HTTP/1.1",
     }
     .to_owned()
-}
-
-fn headers_from_http(headers: &http::HeaderMap) -> Vec<HttpHeader> {
-    headers
-        .iter()
-        .map(|(name, value)| HttpHeader {
-            name: name.as_str().to_owned(),
-            value: String::from_utf8_lossy(value.as_bytes()).into_owned(),
-        })
-        .collect()
 }
 
 fn is_websocket_upgrade(req: &Request<Body>) -> bool {
@@ -1084,67 +983,6 @@ fn host_matches_passthrough(host: &str, passthrough_patterns: &[String]) -> bool
     }
 
     false
-}
-
-fn is_skipped_upstream_header(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "host"
-            | "connection"
-            | "proxy-connection"
-            | "keep-alive"
-            | "proxy-authenticate"
-            | "proxy-authorization"
-            | "te"
-            | "trailer"
-            | "upgrade"
-            | "transfer-encoding"
-            | "content-length"
-    )
-}
-
-fn build_upstream_request(
-    method: &str,
-    url: &str,
-    headers: &[HttpHeader],
-    body: Vec<u8>,
-) -> Result<Request<Body>, ProxyError> {
-    let uri: Uri = url
-        .parse()
-        .map_err(|error| ProxyError::Proxy(format!("invalid upstream URL '{url}': {error}")))?;
-    let method = Method::from_bytes(method.as_bytes()).map_err(|error| {
-        ProxyError::Proxy(format!("invalid upstream method '{method}': {error}"))
-    })?;
-
-    let mut builder = Request::builder()
-        .method(method.clone())
-        .uri(uri)
-        .version(Version::HTTP_11);
-
-    for header in headers {
-        if is_skipped_upstream_header(&header.name) {
-            continue;
-        }
-
-        let Ok(header_name) = HeaderName::from_bytes(header.name.as_bytes()) else {
-            continue;
-        };
-        let Ok(header_value) = HeaderValue::from_bytes(header.value.as_bytes()) else {
-            continue;
-        };
-
-        builder = builder.header(header_name, header_value);
-    }
-
-    let should_set_content_length = !body.is_empty()
-        || !(method == Method::GET || method == Method::HEAD || method == Method::DELETE);
-    if should_set_content_length {
-        builder = builder.header(header::CONTENT_LENGTH, body.len().to_string());
-    }
-
-    builder
-        .body(Body::from(body))
-        .map_err(|error| ProxyError::Proxy(format!("failed to build upstream request: {error}")))
 }
 
 fn status_code_from_u16(status: u16) -> StatusCode {

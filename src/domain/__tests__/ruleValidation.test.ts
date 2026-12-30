@@ -74,6 +74,7 @@ function buildProxyConfig(overrides: Partial<ProxyConfig> = {}): ProxyConfig {
     allowInsecureUpstreamTls: false,
     tlsPassthroughHosts: ["*.apple.com", "localhost"],
     interceptEnabled: false,
+    impersonation: { enabled: false, browser: { kind: "matchClient" } },
     ...overrides,
   };
 }

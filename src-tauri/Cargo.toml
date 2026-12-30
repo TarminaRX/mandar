@@ -7,6 +7,10 @@ edition = "2021"
 name = "mandar_app_lib"
 crate-type = ["rlib"]
 
+[features]
+default = ["impersonate"]
+impersonate = ["proxy-core/impersonate"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

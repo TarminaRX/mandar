@@ -3,6 +3,7 @@ import type {
   AppResult,
   CaExportFormat,
   CaInfo,
+  ImpersonationProfileInfo,
   ProxyConfig,
   ProxyStatus,
 } from "../domain/types";
@@ -34,6 +35,12 @@ export async function updateProxyConfig(config: ProxyConfig): Promise<AppResult<
   }
 
   return invokeCommand<ProxyConfig>("update_proxy_config", { config });
+}
+
+export function listImpersonationProfiles(): Promise<
+  AppResult<readonly ImpersonationProfileInfo[]>
+> {
+  return invokeCommand<readonly ImpersonationProfileInfo[]>("list_impersonation_profiles");
 }
 
 export function getCaInfo(): Promise<AppResult<CaInfo>> {

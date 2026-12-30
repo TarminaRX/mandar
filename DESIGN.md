@@ -93,6 +93,10 @@ Added 2026-12-30:
 - **Rule conditions** read as a sentence: `Host` `does not contain` `value`. Negation lives in the operator.
 - **Rule order**: drag, Option+Up / Option+Down, or right-click.
 
+### Browser impersonation (experimental)
+
+Its own Settings section, off by default. The browser picker appears only while the switch is on, and "Match client" comes first.
+
 ### Liquid Glass (experimental)
 
 A switch in Settings, off by default. Normal mode must look exactly the same with or without this code.

@@ -82,6 +82,7 @@ const DEFAULT_PROXY_CONFIG: ProxyConfig = {
   allowInsecureUpstreamTls: false,
   tlsPassthroughHosts: [],
   interceptEnabled: false,
+  impersonation: { enabled: false, browser: { kind: "matchClient" } },
 };
 
 const DEFAULT_FLOW_QUERY: FlowQuery = {

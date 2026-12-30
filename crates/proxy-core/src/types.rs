@@ -405,6 +405,46 @@ pub struct RewriteRule {
     pub actions: Vec<RewriteAction>,
 }
 
+/// Stored in saved settings, so a published variant must never be renamed or removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImpersonationProfile {
+    Chrome154,
+    Chrome151,
+    Chrome146,
+    Firefox160,
+    Firefox153,
+    Firefox147,
+    Safari270,
+    Safari260,
+    Safari260Ios,
+    Safari184,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ImpersonatedBrowser {
+    #[default]
+    MatchClient,
+    Profile {
+        profile: ImpersonationProfile,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImpersonationConfig {
+    pub enabled: bool,
+    pub browser: ImpersonatedBrowser,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImpersonationProfileInfo {
+    pub profile: ImpersonationProfile,
+    pub label: &'static str,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyConfig {
@@ -414,6 +454,8 @@ pub struct ProxyConfig {
     pub allow_insecure_upstream_tls: bool,
     pub tls_passthrough_hosts: Vec<String>,
     pub intercept_enabled: bool,
+    #[serde(default)]
+    pub impersonation: ImpersonationConfig,
 }
 
 impl Default for ProxyConfig {
@@ -425,6 +467,7 @@ impl Default for ProxyConfig {
             allow_insecure_upstream_tls: false,
             tls_passthrough_hosts: Vec::new(),
             intercept_enabled: false,
+            impersonation: ImpersonationConfig::default(),
         }
     }
 }
@@ -673,5 +716,40 @@ mod tests {
             assert!(!snapshot.is_binary, "{content_encoding}");
             assert_eq!(snapshot.body_text.as_deref(), Some(""));
         }
+    }
+
+    #[test]
+    fn config_saved_before_impersonation_existed_still_loads() {
+        let saved_config = r#"{
+            "listenHost": "127.0.0.1",
+            "listenPort": 8080,
+            "maxBodyCaptureBytes": 1024,
+            "allowInsecureUpstreamTls": false,
+            "tlsPassthroughHosts": [],
+            "interceptEnabled": false
+        }"#;
+
+        let config: ProxyConfig = serde_json::from_str(saved_config).expect("parse old config");
+
+        assert_eq!(config.impersonation, ImpersonationConfig::default());
+        assert!(!config.impersonation.enabled);
+    }
+
+    #[test]
+    fn impersonation_config_uses_the_frontend_field_names() {
+        let impersonation = ImpersonationConfig {
+            enabled: true,
+            browser: ImpersonatedBrowser::Profile {
+                profile: ImpersonationProfile::Safari260Ios,
+            },
+        };
+
+        assert_eq!(
+            serde_json::to_value(impersonation).expect("serialize config"),
+            serde_json::json!({
+                "enabled": true,
+                "browser": { "kind": "profile", "profile": "safari260Ios" }
+            })
+        );
     }
 }

@@ -1305,7 +1305,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::types::JsonPatchOp;
+    use crate::types::{
+        ImpersonatedBrowser, ImpersonationConfig, ImpersonationProfile, JsonPatchOp,
+    };
 
     fn temp_file_path(prefix: &str, extension: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
@@ -2396,6 +2398,12 @@ mod tests {
             allow_insecure_upstream_tls: true,
             tls_passthrough_hosts: vec!["pinned.example.com".to_owned()],
             intercept_enabled: true,
+            impersonation: ImpersonationConfig {
+                enabled: true,
+                browser: ImpersonatedBrowser::Profile {
+                    profile: ImpersonationProfile::Firefox160,
+                },
+            },
         };
         storage.save_config(&custom).expect("save custom config");
         assert_eq!(storage.load_config().expect("load custom config"), custom);

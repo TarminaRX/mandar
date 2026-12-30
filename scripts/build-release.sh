@@ -7,6 +7,8 @@ cd "$ROOT_DIR"
 TARGET="${TAURI_TARGET:-aarch64-apple-darwin}"
 BUNDLES="${TAURI_BUNDLES:-app}"
 
+bash scripts/fetch-libcurl-impersonate.sh "$TARGET"
+
 pnpm build
 
 subset_cmd=()

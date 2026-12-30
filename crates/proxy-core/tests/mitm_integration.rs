@@ -1527,3 +1527,29 @@ async fn header_edits_forward_the_full_body_past_the_capture_limit() {
         .iter()
         .any(|(name, value)| name.eq_ignore_ascii_case("x-edited") && value == "yes"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unreachable_upstream_is_reported_once() {
+    let (_proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    let unused_listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("reserve port");
+    let unused_addr = unused_listener.local_addr().expect("reserved address");
+    drop(unused_listener);
+
+    let response = send_proxy_http(
+        proxy_addr,
+        "GET",
+        &format!("http://{unused_addr}/"),
+        Vec::new(),
+        Vec::new(),
+    )
+    .await;
+
+    assert_eq!(response.status, 502);
+    let message = String::from_utf8_lossy(&response.body);
+    assert!(
+        message.starts_with("proxy error: upstream request failed: "),
+        "{message}"
+    );
+}

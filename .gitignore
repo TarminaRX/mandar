@@ -31,3 +31,6 @@ design-appl/
 
 # Alignment captures
 .gridlines/
+
+# Prebuilt native libraries, see scripts/fetch-libcurl-impersonate.sh
+/vendor/
