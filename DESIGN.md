@@ -1,6 +1,6 @@
-# brpsuite Design System & Component Guide (Native macOS)
+# Mandar Design System & Component Guide (Native macOS)
 
-This document defines the visual language, exact macOS design tokens, and frontend component architecture for `brpsuite`. Every surface, control, and typographic proportion is modeled directly on native macOS (System Settings, Messages, and the extracted `design-appl/iOS and iPadOS 27 (Community) (Copy).fig` tokens), while strictly honoring `AGENTS.md` and `PRINCIPLES.md`.
+This document defines the visual language, exact macOS design tokens, and frontend component architecture for Mandar. Every surface, control, and typographic proportion is modeled directly on native macOS (System Settings, Messages, and the extracted `design-appl/iOS and iPadOS 27 (Community) (Copy).fig` tokens), while strictly honoring `AGENTS.md` and `PRINCIPLES.md`.
 
 ## 1. Design Philosophy
 

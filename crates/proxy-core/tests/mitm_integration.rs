@@ -57,7 +57,7 @@ struct ClientResponse {
 }
 
 fn unique_temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("brpsuite-mitm-{name}-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("mandar-mitm-{name}-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
 }
@@ -455,7 +455,7 @@ async fn http_proxy_captures_flow_and_serves_magic_cert_endpoint() {
     let cert_response = send_proxy_http(
         proxy_addr,
         "GET",
-        "http://brp.local/cert",
+        "http://mandar.local/cert",
         Vec::new(),
         Vec::new(),
     )
@@ -466,7 +466,7 @@ async fn http_proxy_captures_flow_and_serves_magic_cert_endpoint() {
     let pem_response = send_proxy_http(
         proxy_addr,
         "GET",
-        "http://brp.local/cert.pem",
+        "http://mandar.local/cert.pem",
         Vec::new(),
         Vec::new(),
     )
@@ -477,7 +477,7 @@ async fn http_proxy_captures_flow_and_serves_magic_cert_endpoint() {
     let der_response = send_proxy_http(
         proxy_addr,
         "GET",
-        "http://brp.local/cert.der",
+        "http://mandar.local/cert.der",
         Vec::new(),
         Vec::new(),
     )
@@ -493,7 +493,7 @@ async fn http_proxy_captures_flow_and_serves_magic_cert_endpoint() {
     assert_eq!(flows_after_magic[0].id, flow.summary.id);
 
     let ca_info = proxy.ca_info();
-    assert_eq!(ca_info.common_name, "brpsuite Root CA");
+    assert_eq!(ca_info.common_name, "Mandar Root CA");
     assert_eq!(ca_info.fingerprint_sha256.len(), 95);
     assert!(ca_info
         .fingerprint_sha256

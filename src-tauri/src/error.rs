@@ -1,6 +1,8 @@
 use proxy_core::ProxyError;
 use serde::Serialize;
 
+use crate::keychain::KeychainError;
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcError {
@@ -24,6 +26,21 @@ impl IpcError {
 
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new("not_found", message, None)
+    }
+}
+
+impl From<KeychainError> for IpcError {
+    fn from(error: KeychainError) -> Self {
+        let code = match &error {
+            KeychainError::Cancelled => "keychain_cancelled",
+            KeychainError::Certificate(_)
+            | KeychainError::Io(_)
+            | KeychainError::CommandFailed(_)
+            | KeychainError::StillUntrusted
+            | KeychainError::StillTrusted => "keychain_error",
+        };
+
+        Self::new(code, error.to_string(), None)
     }
 }
 

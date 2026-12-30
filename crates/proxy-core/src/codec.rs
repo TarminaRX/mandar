@@ -246,7 +246,7 @@ mod tests {
     use super::*;
 
     const SAMPLE_TEXT: &[u8] =
-        br#"{"message":"hello brpsuite","items":[1,2,3],"nested":{"flag":true}}"#;
+        br#"{"message":"hello mandar","items":[1,2,3],"nested":{"flag":true}}"#;
 
     #[test]
     fn gzip_round_trip() {

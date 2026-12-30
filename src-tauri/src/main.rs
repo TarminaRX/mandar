@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    brpsuite_app_lib::run();
+    mandar_app_lib::run();
 }

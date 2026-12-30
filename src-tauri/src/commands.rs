@@ -1,15 +1,16 @@
 use std::path::Path;
 
 use proxy_core::{
-    CaExportFormat, CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery, FlowSummary,
-    InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept, ProxyConfig, ProxyStatus,
-    RewriteRule, RuleId, RuleTestInput, RuleTestResult,
+    CaAuthority, CaExportFormat, CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery,
+    FlowSummary, InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept, ProxyConfig,
+    ProxyStatus, RewriteRule, RuleId, RuleTestInput, RuleTestResult,
 };
 use tauri::ipc::Channel;
 use tauri::State;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::error::IpcError;
+use crate::keychain::{self, CaTrust, KeychainError};
 use crate::AppState;
 
 #[tauri::command]
@@ -68,6 +69,32 @@ pub async fn regenerate_ca_cert(state: State<'_, AppState>) -> Result<CaInfo, Ip
         .proxy_service
         .regenerate_ca()
         .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn get_ca_trust(state: State<'_, AppState>) -> Result<CaTrust, IpcError> {
+    run_keychain_task(state.proxy_service.current_ca(), keychain::read_trust).await
+}
+
+#[tauri::command]
+pub async fn install_ca_in_keychain(state: State<'_, AppState>) -> Result<CaTrust, IpcError> {
+    run_keychain_task(state.proxy_service.current_ca(), keychain::install).await
+}
+
+#[tauri::command]
+pub async fn remove_ca_from_keychain(state: State<'_, AppState>) -> Result<CaTrust, IpcError> {
+    run_keychain_task(state.proxy_service.current_ca(), keychain::remove).await
+}
+
+// macOS holds these calls open while its password dialog is up.
+async fn run_keychain_task(
+    ca_authority: CaAuthority,
+    task: fn(&CaAuthority) -> Result<CaTrust, KeychainError>,
+) -> Result<CaTrust, IpcError> {
+    tauri::async_runtime::spawn_blocking(move || task(&ca_authority))
+        .await
+        .map_err(|error| IpcError::new("keychain_error", error.to_string(), None))?
         .map_err(IpcError::from)
 }
 

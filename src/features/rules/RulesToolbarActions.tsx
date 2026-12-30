@@ -62,7 +62,7 @@ export function RulesToolbarActions({ workspace }: RulesToolbarActionsProps): Re
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = objectUrl;
-      anchor.download = "brpsuite-rules.json";
+      anchor.download = "mandar-rules.json";
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();

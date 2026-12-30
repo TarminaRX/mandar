@@ -199,6 +199,8 @@ export interface CaInfo {
   readonly validToMs: number;
 }
 
+export type CaTrust = "trusted" | "notTrusted";
+
 export interface ProxyStatus {
   readonly running: boolean;
   readonly listenHost: string;

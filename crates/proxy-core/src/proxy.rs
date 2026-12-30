@@ -39,7 +39,7 @@ use crate::types::{
 const FLOW_BATCH_INTERVAL_MS: u64 = 50;
 const FLOW_BATCH_CHANNEL_CAPACITY: usize = 256;
 const INTERCEPT_EVENT_CHANNEL_CAPACITY: usize = 256;
-const MAGIC_CERT_HOST: &str = "brp.local";
+const MAGIC_CERT_HOST: &str = "mandar.local";
 const MAGIC_CERT_PATH: &str = "/cert";
 const MAGIC_CERT_PEM_PATH: &str = "/cert.pem";
 const MAGIC_CERT_DER_PATH: &str = "/cert.der";
@@ -508,7 +508,7 @@ impl ProxyService {
         Ok(self.status())
     }
 
-    fn current_ca(&self) -> CaAuthority {
+    pub fn current_ca(&self) -> CaAuthority {
         match self.inner.ca.read() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),

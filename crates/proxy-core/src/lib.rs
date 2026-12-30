@@ -8,7 +8,7 @@ pub mod rules;
 pub mod storage;
 pub mod types;
 
-pub use ca::{CaAuthority, CaExportFormat};
+pub use ca::{CaAuthority, CaExportFormat, TRUST_PROBE_HOST};
 pub use error::ProxyError;
 pub use intercept::InterceptQueue;
 pub use proxy::ProxyService;

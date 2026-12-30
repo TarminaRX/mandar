@@ -94,10 +94,10 @@ const DEFAULT_FLOW_QUERY: FlowQuery = {
   offset: 0,
 };
 
-const THEME_STORAGE_KEY = "brpsuite.theme";
-const LIQUID_GLASS_STORAGE_KEY = "brpsuite.liquidGlass";
+const THEME_STORAGE_KEY = "mandar.theme";
+const LIQUID_GLASS_STORAGE_KEY = "mandar.liquidGlass";
 const RUNTIME_UNAVAILABLE_MESSAGE =
-  "Tauri runtime is unavailable. Run brpsuite inside the desktop shell.";
+  "Tauri runtime is unavailable. Run Mandar inside the desktop shell.";
 
 function isThemePreference(value: unknown): value is ThemePreference {
   return value === "system" || value === "light" || value === "dark";

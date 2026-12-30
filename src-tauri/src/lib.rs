@@ -4,6 +4,7 @@ use tracing_subscriber::EnvFilter;
 
 mod commands;
 mod error;
+mod keychain;
 
 pub use error::IpcError;
 
@@ -13,7 +14,7 @@ pub struct AppState {
 
 fn init_tracing() {
     let env_filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info,brpsuite_app_lib=debug,proxy_core=debug"));
+        .unwrap_or_else(|_| EnvFilter::new("info,mandar_app_lib=debug,proxy_core=debug"));
 
     let _ = tracing_subscriber::fmt()
         .with_env_filter(env_filter)
@@ -45,7 +46,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
 
-            let database_path = data_dir.join("brpsuite.db");
+            let database_path = data_dir.join("mandar.db");
             let storage = Storage::open_file(&database_path)?;
             let proxy_service = ProxyService::new(&data_dir, storage)?;
 
@@ -71,6 +72,9 @@ pub fn run() {
             commands::get_ca_info,
             commands::export_ca_cert,
             commands::regenerate_ca_cert,
+            commands::get_ca_trust,
+            commands::install_ca_in_keychain,
+            commands::remove_ca_from_keychain,
             commands::set_intercept_enabled,
             commands::list_pending_intercepts,
             commands::resolve_intercept,

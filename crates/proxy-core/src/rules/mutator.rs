@@ -1248,14 +1248,14 @@ mod tests {
             0,
             vec![RewriteAction::ReplaceBody {
                 pattern: "world".to_owned(),
-                replacement: "brpsuite".to_owned(),
+                replacement: "mandar".to_owned(),
                 is_regex: false,
             }],
         )];
         let outcome = apply_rewrite_rules(&literal_rules, &mut message).expect("literal body");
         assert!(outcome.modified);
-        assert_eq!(message.body, b"hello brpsuite");
-        assert_eq!(message.header("Content-Length"), Some("14"));
+        assert_eq!(message.body, b"hello mandar");
+        assert_eq!(message.header("Content-Length"), Some("12"));
 
         let regex_rules = vec![unconditional_rule(
             "body-regex",
@@ -1268,8 +1268,8 @@ mod tests {
             }],
         )];
         apply_rewrite_rules(&regex_rules, &mut message).expect("regex body");
-        assert_eq!(message.body, b"brpsuite hello");
-        assert_eq!(message.header("Content-Length"), Some("14"));
+        assert_eq!(message.body, b"mandar hello");
+        assert_eq!(message.header("Content-Length"), Some("12"));
     }
 
     #[test]

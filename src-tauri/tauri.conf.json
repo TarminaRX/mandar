@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "brpsuite",
+  "productName": "Mandar",
   "version": "0.1.0",
-  "identifier": "dev.brpsuite.app",
+  "identifier": "dev.mandar.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "brpsuite",
+        "title": "Mandar",
         "width": 1360,
         "height": 860,
         "minWidth": 1040,

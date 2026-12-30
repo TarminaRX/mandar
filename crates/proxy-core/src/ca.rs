@@ -7,7 +7,7 @@ use http::uri::Authority;
 use hudsucker::certificate_authority::CertificateAuthority;
 use moka::future::Cache;
 use rcgen::{
-    string::Ia5String, BasicConstraints, CertificateParams, DistinguishedName, DnType,
+    string::Ia5String, BasicConstraints, Certificate, CertificateParams, DistinguishedName, DnType,
     ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType,
 };
 use rustls::crypto::{ring, CryptoProvider};
@@ -20,7 +20,7 @@ use time::{Duration as TimeDuration, OffsetDateTime};
 use crate::error::ProxyError;
 use crate::types::CaInfo;
 
-const ROOT_CA_COMMON_NAME: &str = "brpsuite Root CA";
+const ROOT_CA_COMMON_NAME: &str = "Mandar Root CA";
 const ROOT_CA_CERT_FILE_NAME: &str = "ca.pem";
 const ROOT_CA_KEY_FILE_NAME: &str = "ca-key.pem";
 const ROOT_CA_VALIDITY_DAYS: i64 = 3650;
@@ -28,7 +28,8 @@ const LEAF_CERT_VALIDITY_DAYS: i64 = 365;
 const LEAF_CERT_NOT_BEFORE_OFFSET_SECONDS: i64 = 60;
 const LEAF_CONFIG_CACHE_CAPACITY: u64 = 1024;
 const LEAF_CONFIG_CACHE_TTL_SECONDS: u64 = 3600;
-const FALLBACK_LEAF_HOST: &str = "brp.local";
+const FALLBACK_LEAF_HOST: &str = "mandar.local";
+pub const TRUST_PROBE_HOST: &str = FALLBACK_LEAF_HOST;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,6 +106,12 @@ impl CaAuthority {
 
     pub fn cert_der_bytes(&self) -> &[u8] {
         &self.inner.cert_der
+    }
+
+    /// Signs a certificate for `TRUST_PROBE_HOST`, so callers can ask the system whether it accepts this CA.
+    pub fn issue_trust_probe_pem(&self) -> Result<String, ProxyError> {
+        let (certificate, _leaf_key) = sign_leaf_certificate(&self.inner.issuer, TRUST_PROBE_HOST)?;
+        Ok(certificate.pem())
     }
 
     fn from_material(
@@ -285,11 +292,10 @@ fn format_sha256_fingerprint(cert_der: &[u8]) -> String {
         .join(":")
 }
 
-fn build_leaf_server_config(
+fn sign_leaf_certificate(
     issuer: &Issuer<'static, KeyPair>,
-    provider: &Arc<CryptoProvider>,
     host: &str,
-) -> Result<Arc<ServerConfig>, ProxyError> {
+) -> Result<(Certificate, KeyPair), ProxyError> {
     let normalized_host = normalize_authority_host(host);
     if normalized_host.is_empty() || normalized_host.len() > 253 {
         return Err(ProxyError::Ca(format!("invalid certificate host '{host}'")));
@@ -330,6 +336,16 @@ fn build_leaf_server_config(
         .signed_by(&leaf_key, issuer)
         .map_err(|error| ProxyError::Ca(format!("failed to sign leaf certificate: {error}")))?;
 
+    Ok((certificate, leaf_key))
+}
+
+fn build_leaf_server_config(
+    issuer: &Issuer<'static, KeyPair>,
+    provider: &Arc<CryptoProvider>,
+    host: &str,
+) -> Result<Arc<ServerConfig>, ProxyError> {
+    let (certificate, leaf_key) = sign_leaf_certificate(issuer, host)?;
+
     let private_key = PrivateKeyDer::from(PrivatePkcs8KeyDer::from(leaf_key.serialize_der()));
 
     let server_config = ServerConfig::builder_with_provider(Arc::clone(provider))
@@ -352,7 +368,7 @@ mod tests {
     use super::*;
 
     fn temp_data_dir(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("brpsuite-ca-test-{name}-{}", uuid::Uuid::new_v4()))
+        std::env::temp_dir().join(format!("mandar-ca-test-{name}-{}", uuid::Uuid::new_v4()))
     }
 
     #[test]
@@ -391,6 +407,26 @@ mod tests {
                 .ca_info()
                 .fingerprint_sha256
         );
+
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn trust_probe_is_issued_by_the_root_ca() {
+        let data_dir = temp_data_dir("probe");
+        let authority = CaAuthority::load_or_create(&data_dir).expect("create CA");
+
+        let probe_pem = authority.issue_trust_probe_pem().expect("issue probe");
+        let probe_der = pem::parse(probe_pem).expect("parse probe PEM");
+        let (_, probe) =
+            x509_parser::parse_x509_certificate(probe_der.contents()).expect("parse probe");
+        let (_, root) =
+            x509_parser::parse_x509_certificate(authority.cert_der_bytes()).expect("parse root");
+
+        assert_eq!(probe.issuer(), root.subject());
+        probe
+            .verify_signature(Some(root.public_key()))
+            .expect("probe is signed by the root");
 
         let _ = std::fs::remove_dir_all(&data_dir);
     }

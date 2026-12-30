@@ -2104,7 +2104,7 @@ mod tests {
 
     #[test]
     fn file_storage_persists_data_and_does_not_reseed_deleted_rules() {
-        let db_path = temp_file_path("brpsuite-storage", "sqlite");
+        let db_path = temp_file_path("mandar-storage", "sqlite");
 
         {
             let storage = Storage::open_file(&db_path).expect("open file storage");
@@ -2432,7 +2432,7 @@ mod tests {
 
     #[test]
     fn export_and_import_session_round_trip() {
-        let session_path = temp_file_path("brpsuite-session", "brp");
+        let session_path = temp_file_path("mandar-session", "mandar");
         let source = Storage::open_in_memory().expect("open source storage");
 
         for rule in source.list_intercept_rules().expect("list defaults") {
@@ -2565,14 +2565,14 @@ mod tests {
             custom_config
         );
 
-        let missing_path = temp_file_path("brpsuite-missing", "brp");
+        let missing_path = temp_file_path("mandar-missing", "mandar");
         let missing_error = target
             .import_session(&missing_path)
             .expect_err("missing session");
         assert!(matches!(missing_error, ProxyError::Validation(_)));
         assert_eq!(target.count_flows().expect("count unchanged"), 2);
 
-        let invalid_path = temp_file_path("brpsuite-invalid", "brp");
+        let invalid_path = temp_file_path("mandar-invalid", "mandar");
         std::fs::write(&invalid_path, b"not a sqlite database").expect("write invalid file");
         let invalid_error = target
             .import_session(&invalid_path)
@@ -2589,7 +2589,7 @@ mod tests {
 
     #[test]
     fn import_session_rejects_database_missing_tables_without_losing_data() {
-        let foreign_db_path = temp_file_path("brpsuite-foreign", "sqlite");
+        let foreign_db_path = temp_file_path("mandar-foreign", "sqlite");
         {
             let foreign_connection =
                 Connection::open(&foreign_db_path).expect("open foreign sqlite");

@@ -1,6 +1,6 @@
 # Engineering Principles (Rust & TypeScript)
 
-This document defines the coding principles for `brpsuite`. Our primary goal is **long-term readability, type safety, and maintainability**. Code is read far more often than it is written: optimize for the next human reading it, not for typing fewer characters.
+This document defines the coding principles for Mandar. Our primary goal is **long-term readability, type safety, and maintainability**. Code is read far more often than it is written: optimize for the next human reading it, not for typing fewer characters.
 
 ## 1. Clarity Over Brevity
 

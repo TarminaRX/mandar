@@ -29,6 +29,7 @@ import type {
 } from "../../domain/types";
 import { isTauriRuntime } from "../../ipc/client";
 import { exportCaCert, regenerateCaCert, updateProxyConfig } from "../../ipc/proxy";
+import { KeychainRow } from "./KeychainRow";
 import "./SettingsView.css";
 
 export interface SettingsViewProps {
@@ -50,7 +51,7 @@ const THEME_OPTIONS: readonly SegmentedControlOption<ThemePreference>[] = [
 ];
 
 const BYTES_PER_MEGABYTE = 1024 * 1024;
-const CA_ENDPOINT_URL = "http://brp.local/cert";
+const CA_ENDPOINT_URL = "http://mandar.local/cert";
 
 function formatMegabytes(bytes: number): string {
   const megabytes = bytes / BYTES_PER_MEGABYTE;
@@ -136,7 +137,7 @@ function CaExportPopover({
           mono
           value={path}
           disabled={busy}
-          placeholder={`brpsuite-ca.${format}`}
+          placeholder={`mandar-ca.${format}`}
           aria-label="CA certificate destination path"
           onChange={(event) => onPathChange(event.currentTarget.value)}
         />
@@ -329,7 +330,7 @@ export function SettingsView({
   }
 
   function openCaExportPopover(format: CaExportFormat): void {
-    setCaExportPath(`brpsuite-ca.${format}`);
+    setCaExportPath(`mandar-ca.${format}`);
     setCaExportError(null);
     setCaExportFormat(format);
   }
@@ -382,6 +383,11 @@ export function SettingsView({
 
     onCaInfoUpdated(result.value);
     setCaNotice("Root CA regenerated");
+  }
+
+  function clearCaMessages(): void {
+    setCaError(null);
+    setCaNotice(null);
   }
 
   async function handleCopyEndpoint(): Promise<void> {
@@ -544,10 +550,17 @@ export function SettingsView({
                     {caInfo.fingerprintSha256}
                   </span>
                 </FormRow>
+                <KeychainRow
+                  fingerprint={caInfo.fingerprintSha256}
+                  disabled={caBusy}
+                  onBusyChange={setCaBusy}
+                  onStart={clearCaMessages}
+                  onError={setCaError}
+                />
               </>
             )}
 
-            <FormRow label="Install from">
+            <FormRow label="Other devices">
               <span className="form-row__value">{CA_ENDPOINT_URL}</span>
               <Button
                 onClick={() => {

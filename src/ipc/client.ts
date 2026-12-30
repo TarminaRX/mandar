@@ -69,7 +69,7 @@ export async function invokeCommand<T>(
       ok: false,
       error: createIpcError(
         "runtime_unavailable",
-        "Tauri runtime is unavailable. Run brpsuite inside the desktop shell.",
+        "Tauri runtime is unavailable. Run Mandar inside the desktop shell.",
       ),
     };
   }

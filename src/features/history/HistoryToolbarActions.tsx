@@ -117,7 +117,7 @@ function SessionPathPopover({
         <TextField
           value={path}
           disabled={busy}
-          placeholder={isExport ? "brpsuite-session.brp" : "/path/to/session.brp"}
+          placeholder={isExport ? "mandar-session.mandar" : "/path/to/session.mandar"}
           aria-label="Session file path"
           mono
           onChange={(event) => onPathChange(event.currentTarget.value)}
@@ -210,7 +210,7 @@ export function HistoryToolbarActions({
   }
 
   function openSessionPopover(mode: SessionPopoverMode): void {
-    setSessionPath(mode === "export" ? "brpsuite-session.brp" : "");
+    setSessionPath(mode === "export" ? "mandar-session.mandar" : "");
     setSessionError(null);
     setSessionMode((current) => (current === mode ? null : mode));
   }
