@@ -174,7 +174,6 @@ const editorTheme = EditorView.theme({
   ".cm-scroller": {
     fontFamily: "var(--font-mono)",
     fontSize: "var(--text-mono)",
-    fontWeight: "500",
     letterSpacing: "0",
     lineHeight: "var(--leading-mono)",
     overflow: "auto",
@@ -189,8 +188,8 @@ const editorTheme = EditorView.theme({
     border: "none",
   },
   ".cm-lineNumbers .cm-gutterElement": {
-    minWidth: "calc(var(--inset-text) + 30px)",
-    padding: "0 14px 0 var(--inset-text)",
+    minWidth: "calc(var(--inset-text) + 26px)",
+    padding: "0 10px 0 var(--inset-text)",
     textAlign: "left",
   },
   ".cm-activeLine": {
@@ -228,20 +227,25 @@ const editorTheme = EditorView.theme({
     top: "10px",
     right: "var(--inset-text)",
   },
+  ".cm-panel.cm-search label": {
+    fontSize: "var(--text-caption)",
+  },
   ".cm-textfield": {
+    fontSize: "var(--text-caption)",
     marginLeft: "0",
-    padding: "4px 14px",
+    padding: "3px 10px",
     backgroundColor: "var(--fill-tertiary)",
     color: "var(--label-primary)",
     border: "none",
-    borderRadius: "9999px",
+    borderRadius: "var(--radius-control)",
   },
   ".cm-button": {
+    fontSize: "var(--text-caption)",
     backgroundColor: "var(--fill-tertiary)",
     backgroundImage: "none",
     color: "var(--label-primary)",
     border: "none",
-    borderRadius: "9999px",
+    borderRadius: "var(--radius-control)",
   },
 });
 

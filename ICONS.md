@@ -2,34 +2,31 @@
 
 ## Origin
 
-"More Apple, collabed with X/Twitter." Apple gives the geometry: true circles, soft corners, plain objects. X gives the behavior: bare white icons that turn solid when their view is open, at semibold weight. The user picked this over a blue active icon and over colored System Settings tiles. Weight and roundness come from the UI: medium SF Pro labels and capsule controls.
+"More Apple, collabed with X/Twitter." Apple gives the geometry: true circles, soft corners, plain objects. X gives the behavior: bare white icons that turn solid when their view is open, at semibold weight. The user picked this over a blue active icon and over colored System Settings tiles. Weight and roundness come from the UI: regular 13px SF Pro labels and the SF Symbols beside them in native sidebars.
 
 All icons live in `src/components/primitives/Icon.tsx`. Each has one canvas and always renders at that size.
 
 ## Rules
 
 - **Canvas:** one unit is one display pixel. The main target is a 1x 1080p display.
-- **Snapping:** straight 2-unit strokes are centered on whole units, so both edges land on pixels. Solid edges sit on whole units.
-- **Live area:** 20 of 24, with 2 units clear on every side. Utility icons fill 1 to 2 units from the edge.
-- **Weight:** 2 units at every size. The popup chevrons are 1.75, because they sit beside secondary text.
-- **Ends and corners:** round caps and joins. Large corners 2.5 on the stroke centerline, 3 on solids. The sidebar panel uses 4.
+- **Snapping:** outer edges sit on whole units, so a 1.5 stroke is centered 0.75 inside them. Solid edges sit on whole units.
+- **Live area:** 18 of 20, with 1 unit clear on every side. Utility icons fill 1 to 2 units from the edge.
+- **Weight:** 1.5 units at every size. The check and disclosure chevron are 1.75, because they are small and stand alone.
+- **Ends and corners:** round caps and joins. Large corners 2.25 on the stroke centerline, 2.75 on solids. The sidebar panel uses 3.25 and 4.
 - **Tones:** one, `currentColor`. No opacity layers.
-- **Solid twins:** the outline's outer edge, filled, with details cut out using `evenodd`. Cuts are 2 units wide at 24 and 4.5 to 5 at 56.
-- **Selected state:** swap to the solid twin and make the label bold. Color does not change.
+- **Solid twins:** the outline's outer edge, filled, with details cut out using `evenodd`. Cuts are 1.7 to 2 units wide at 20 and 3.3 to 3.5 at 40.
+- **Selected state:** swap to the solid twin and make the label semibold. Color does not change.
 
 ## Sizes
 
 | Canvas | Used for |
 | --- | --- |
-| 24 | Sidebar, beside 17px labels |
-| 56 | Empty states, always solid, in the secondary label color |
-| 20 | Toolbar buttons, 38px |
-| 18 | Search field |
-| 16 | Buttons in content, 32px |
-| 14 | Check, popup chevrons, modified mark |
-| 12 | Clear, disclosure |
+| 40 | Empty states, always solid, in the tertiary label color |
+| 20 | Sidebar, beside 13px labels, and toolbar buttons, 36px |
+| 16 | Search field and buttons in content, 24px |
+| 12 | Check, popup chevrons, modified mark, clear, disclosure |
 
-`plus` has separate drawings at 20 and 16. The navigation icons have separate drawings at 24 and 56. The canvas and its button must both be even, or centering puts the icon on a half pixel.
+`plus` has separate drawings at 20 and 16. The navigation icons have separate drawings at 20 and 40. The canvas and its button must both be even, or centering puts the icon on a half pixel.
 
 ## Pipeline
 
@@ -40,7 +37,7 @@ import paper from "paper";
 paper.setup(new paper.Size(64, 64));
 const round = (n) => +n.toFixed(2);
 
-// Polygon with circular corners. Octagon: lo 3, hi 21, cut 5.5, radius 2.5. Solid: 2, 22, 6, 3.
+// Polygon with circular corners. Octagon: lo 1.75, hi 18.25, cut 5, radius 2.25. Solid: 1, 19, 5.5, 2.75. Large: 2, 38, 11, 5.
 function rounded(points, radius) {
   const unit = (a, b) => {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -58,7 +55,7 @@ function rounded(points, radius) {
   return `${path}Z`;
 }
 
-// Eight soft teeth. Outline: outer 9, inner 7.1. Solid: outer 10, inner 8. Center hole radius 3.
+// Eight soft teeth. Outline: outer 8.25, inner 6.6, hole 2.75. Solid: outer 9, inner 7.3, hole 2.5.
 function gear(center, outer, inner, teeth = 8) {
   const points = Array.from({ length: 720 }, (_, i) => {
     const angle = (i / 720) * 2 * Math.PI;
@@ -78,7 +75,7 @@ function gear(center, outer, inner, teeth = 8) {
 - **Rules is two switches.** Rules are rows you turn on and off, and capsules fill well. Sliders have no body to fill.
 - **Filter is three shrinking lines,** as in Messages. The button turns blue while a filter is active, so the icon needs no solid twin.
 - **The sidebar button** shows its left panel filled while the sidebar is open.
-- **The pencil is solid,** because an outlined pencil fills in at 14.
+- **The pencil is solid,** because an outlined pencil fills in at 12.
 - **No `size` or `strokeWidth` props.** Scaling moves strokes off the pixel grid. A new size gets a new drawing.
 - **The app icon** (the `b` mark) is the brand and is not part of this set.
 

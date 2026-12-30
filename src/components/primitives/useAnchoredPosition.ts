@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 
-export const WINDOW_EDGE_INSET_PX = 14;
+export const WINDOW_EDGE_INSET_PX = 10;
 
 export interface AnchoredPosition {
   readonly top: number;

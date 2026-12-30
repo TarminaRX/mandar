@@ -119,7 +119,7 @@ function CaExportPopover({
       }}
       anchorRef={anchorRef}
       align="end"
-      width={360}
+      width={320}
       ariaLabel={title}
     >
       <form

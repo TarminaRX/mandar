@@ -11,7 +11,7 @@
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  height: 52px;
+  height: 40px;
   padding: 0 var(--inset-box);
   user-select: none;
 }
@@ -20,11 +20,11 @@
   display: flex;
   align-items: center;
   flex: 1 1 auto;
-  gap: 8px;
+  gap: 6px;
   height: 100%;
   font-weight: var(--weight-emphasis);
-  /* The chevron's canvas is empty for 3px closed and 1px open, so 12px keeps both on the text line. */
-  padding-left: 12px;
+  /* The chevron's canvas is empty for 3px closed and 1px open, so 8px keeps both on the text line. */
+  padding-left: 8px;
 }
 
 .rule-tester__chevron {
@@ -53,7 +53,7 @@
 
 .rule-tester__method,
 .rule-tester__status {
-  flex: 0 0 96px;
+  flex: 0 0 84px;
 }
 
 .rule-tester__split {
@@ -64,8 +64,8 @@
 }
 
 .rule-tester__well {
-  --inset-text: 14px;
-  height: 150px;
+  --inset-text: 10px;
+  height: 130px;
   padding-top: 4px;
   overflow: hidden;
   border-radius: var(--radius-row);
@@ -74,14 +74,14 @@
 
 .rule-tester__error {
   margin: 0;
-  padding: 0 14px;
+  padding: 0 10px;
   color: var(--accent-red);
 }
 
 .rule-tester__result {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   padding-top: 6px;
 }
 
@@ -92,17 +92,17 @@
 }
 
 .rule-tester__output .headers-table {
-  --headers-table-inset: 14px;
+  --headers-table-inset: 10px;
 }
 
 .rule-tester__output-url {
-  padding: 0 14px;
+  padding: 0 10px;
   overflow-wrap: anywhere;
 }
 
 .rule-tester__output-body {
   margin: 0;
-  padding: 0 14px;
+  padding: 0 10px;
   font-family: var(--font-mono);
   font-size: var(--text-mono);
   line-height: var(--leading-mono);

@@ -3,10 +3,10 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  gap: 7px;
+  gap: 5px;
   height: var(--control-height);
-  padding: 0 15px;
-  border-radius: var(--radius-capsule);
+  padding: 0 12px;
+  border-radius: var(--radius-control);
   color: var(--label-primary);
   font-size: var(--text-body);
   font-weight: var(--weight-body);

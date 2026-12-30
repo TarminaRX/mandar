@@ -3,9 +3,9 @@
   z-index: 1100;
   display: flex;
   flex-direction: column;
-  min-width: 200px;
+  min-width: 160px;
   max-width: 320px;
-  padding: 6px;
+  padding: 5px;
   overflow-y: auto;
   border-radius: var(--radius-popover);
   background: var(--material-popover-bg);
@@ -20,11 +20,11 @@
 .menu-panel__item {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   flex-shrink: 0;
-  height: 34px;
-  padding: 0 14px 0 8px;
-  border-radius: 10px;
+  height: 24px;
+  padding: 0 10px 0 6px;
+  border-radius: 7px;
   color: var(--label-primary);
   font-size: var(--text-body);
   text-align: left;
@@ -32,7 +32,7 @@
 }
 
 .menu-panel__item--flush {
-  padding-left: 14px;
+  padding-left: 10px;
 }
 
 .menu-panel__item.is-destructive {
@@ -53,7 +53,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 16px;
+  width: 12px;
 }
 
 .menu-panel__label {
@@ -66,7 +66,7 @@
 .menu-panel__separator {
   flex-shrink: 0;
   height: 1px;
-  margin: 6px 14px;
+  margin: 5px 10px;
   background: var(--fill-tertiary);
 }
 

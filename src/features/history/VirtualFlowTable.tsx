@@ -31,8 +31,8 @@ export interface VirtualFlowTableProps {
   ) => void;
 }
 
-const ROW_HEIGHT = 38;
-const HEADER_HEIGHT = 38;
+const ROW_HEIGHT = 24;
+const HEADER_HEIGHT = 28;
 const OVERSCAN = 12;
 
 function formatFlowStatus(flow: FlowSummary): string {
@@ -213,7 +213,11 @@ export function VirtualFlowTable({
                   role="row"
                   aria-rowindex={virtualRow.index + 2}
                   aria-selected={isSelected}
-                  className={classNames("flow-table__row", isSelected && "is-selected")}
+                  className={classNames(
+                    "flow-table__row",
+                    virtualRow.index % 2 === 1 && "flow-table__row--striped",
+                    isSelected && "is-selected",
+                  )}
                   style={rowStyle}
                   onClick={() => handleRowClick(flow)}
                   onContextMenu={(event) => handleRowContextMenu(flow, event)}

@@ -1,5 +1,5 @@
 .flow-table {
-  --flow-columns: 82px minmax(130px, 1.1fr) 90px minmax(112px, 2fr) 72px 88px 92px 86px;
+  --flow-columns: 72px minmax(130px, 1.1fr) 76px minmax(112px, 2fr) 72px 76px 76px 74px;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -30,12 +30,13 @@
   display: grid;
   grid-template-columns: var(--flow-columns);
   flex-shrink: 0;
-  min-width: 760px;
-  height: var(--row-height);
-  padding: 0 14px;
+  min-width: 708px;
+  height: 28px;
+  padding: 0 10px;
   background: var(--bg-primary);
   color: var(--label-secondary);
   font-size: var(--text-caption);
+  line-height: 28px;
   user-select: none;
 }
 
@@ -43,19 +44,23 @@
   position: relative;
   flex-shrink: 0;
   width: 100%;
-  min-width: 760px;
+  min-width: 708px;
 }
 
 .flow-table__row {
   position: absolute;
   top: 0;
-  left: 14px;
-  right: 14px;
+  left: 10px;
+  right: 10px;
   display: grid;
   grid-template-columns: var(--flow-columns);
   align-items: center;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   user-select: none;
+}
+
+.flow-table__row--striped {
+  background: var(--fill-quaternary);
 }
 
 .flow-table__row.is-selected {
@@ -75,7 +80,6 @@
   min-width: 0;
   padding: 0 8px;
   overflow: hidden;
-  line-height: var(--row-height);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -83,8 +87,8 @@
 .flow-table__cell--id {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-left: 14px;
+  gap: 5px;
+  padding-left: 10px;
 }
 
 .flow-table__cell--numeric {
@@ -92,11 +96,7 @@
 }
 
 .flow-table__cell--numeric:last-child {
-  padding-right: 14px;
-}
-
-.flow-table__row .flow-table__cell--host {
-  font-weight: var(--weight-emphasis);
+  padding-right: 10px;
 }
 
 .flow-table__cell--secondary {
@@ -104,7 +104,7 @@
 }
 
 .flow-table__id {
-  min-width: 36px;
+  min-width: 30px;
 }
 
 .flow-table__modified {

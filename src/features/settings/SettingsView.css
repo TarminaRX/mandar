@@ -9,24 +9,24 @@
 .settings-view__column {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 24px;
   max-width: 720px;
   margin: 0 auto;
-  padding: 12px var(--inset-box) 40px;
+  padding: 8px var(--inset-box) 32px;
 }
 
 .settings-view__fingerprint {
   max-width: 48ch;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-caption);
   letter-spacing: 0;
-  line-height: 19px;
+  line-height: var(--leading-body);
   word-break: break-all;
 }
 
 .settings-view__add-host {
   display: flex;
   align-items: center;
-  flex: 0 1 360px;
+  flex: 0 1 320px;
   gap: 8px;
 }

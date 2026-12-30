@@ -44,11 +44,11 @@
 }
 
 .headers-table__column--actions {
-  width: 54px;
+  width: 44px;
 }
 
 .headers-table__cell {
-  height: 34px;
+  height: 26px;
   padding: 0 8px 0 0;
   vertical-align: middle;
   font-family: var(--font-mono);
@@ -69,7 +69,7 @@
 }
 
 .headers-table__row--editable {
-  height: 34px;
+  height: 26px;
 }
 
 .headers-table__cell--input {
@@ -77,12 +77,12 @@
 }
 
 .headers-table__input {
-  width: calc(100% + 10px);
-  height: 32px;
-  margin-left: -10px;
-  padding: 0 10px;
+  width: calc(100% + 6px);
+  height: 24px;
+  margin-left: -6px;
+  padding: 0 6px;
   border: none;
-  border-radius: var(--radius-capsule);
+  border-radius: var(--radius-control);
   background: transparent;
   font-family: var(--font-mono);
   font-size: var(--text-mono);
@@ -99,8 +99,8 @@
 }
 
 .headers-table__cell--actions {
-  width: 54px;
-  padding: 0 var(--inset-box) 0 0;
+  width: 44px;
+  padding: 0 calc(var(--inset-box) + 3px) 0 0;
   text-align: right;
 }
 
@@ -108,9 +108,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-capsule);
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
   color: var(--label-secondary);
   opacity: 0;
 }
@@ -139,10 +139,10 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 4px 0 10px calc(var(--headers-table-inset) - 14px);
+  padding: 4px 0 8px calc(var(--headers-table-inset) - 10px);
 }
 
 .headers-table__footer .button {
-  /* The plus icon's canvas is empty for 2px, so 12px puts its ink on the text line. */
-  padding-left: 12px;
+  /* The plus icon's canvas is empty for 3px, so 7px puts its ink on the text line. */
+  padding-left: 7px;
 }

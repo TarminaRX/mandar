@@ -27,7 +27,7 @@
 }
 
 .rule-editor__name {
-  max-width: 320px;
+  max-width: 280px;
 }
 
 .rule-editor__name:not(:hover):not(:focus-within) {
@@ -53,8 +53,8 @@
 .rule-editor__sections {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  padding: 8px var(--inset-box) 28px;
+  gap: 22px;
+  padding: 6px var(--inset-box) 24px;
 }
 
 .rule-editor__empty-row {
@@ -75,34 +75,34 @@
 }
 
 .rule-editor__condition-field {
-  flex: 0 0 122px;
+  flex: 0 0 108px;
 }
 
 .rule-editor__condition-header {
-  flex: 500 1 140px;
+  flex: 500 1 120px;
   width: auto;
 }
 
 .rule-editor__condition-operator {
   /* Only grows when the value wraps below it, so every line ends on the same edge. */
-  flex: 1 0 176px;
+  flex: 1 0 148px;
 }
 
 .rule-editor__condition-value {
-  flex: 1000 1 160px;
+  flex: 1000 1 140px;
   width: auto;
 }
 
 .rule-editor__case {
-  padding: 0 12px;
+  padding: 0 10px;
 }
 
 .rule-editor__condition + .rule-editor__condition {
-  margin-top: 8px;
+  margin-top: 2px;
 }
 
 .rule-editor__action + .rule-editor__action {
-  margin-top: 12px;
+  margin-top: 6px;
 }
 
 .rule-editor__action {
@@ -127,14 +127,14 @@
 .rule-editor__field-grid {
   display: grid;
   flex: 1 1 200px;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
 }
 
 .rule-editor__well {
-  --inset-text: 14px;
+  --inset-text: 10px;
   flex: 1 1 100%;
-  height: 160px;
+  height: 140px;
   padding-top: 4px;
   overflow: hidden;
   border-radius: var(--radius-row);
@@ -144,5 +144,5 @@
 .rule-editor__well .headers-table,
 .rule-tester__well .headers-table {
   --headers-table-bg: transparent;
-  --headers-table-inset: 14px;
+  --headers-table-inset: 10px;
 }

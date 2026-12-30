@@ -92,25 +92,27 @@ export function RulesToolbarActions({ workspace }: RulesToolbarActionsProps): Re
 
   return (
     <>
-      <Button
-        aria-label="New rule"
-        title="New Rule"
-        leadingIcon={<Icon name="plus" />}
-        onClick={workspace.createNewRule}
-      />
-
-      <div ref={moreAnchorRef}>
-        <MenuButton
-          items={MORE_ITEMS}
-          onSelect={(itemId) => {
-            if (itemId === "import") {
-              openImportPopover();
-            } else {
-              openExportPopover();
-            }
-          }}
-          ariaLabel="More"
+      <div className="app-shell__toolbar-group">
+        <Button
+          aria-label="New rule"
+          title="New Rule"
+          leadingIcon={<Icon name="plus" />}
+          onClick={workspace.createNewRule}
         />
+
+        <div ref={moreAnchorRef}>
+          <MenuButton
+            items={MORE_ITEMS}
+            onSelect={(itemId) => {
+              if (itemId === "import") {
+                openImportPopover();
+              } else {
+                openExportPopover();
+              }
+            }}
+            ariaLabel="More"
+          />
+        </div>
       </div>
 
       <Popover
@@ -118,7 +120,7 @@ export function RulesToolbarActions({ workspace }: RulesToolbarActionsProps): Re
         onOpenChange={setExportOpen}
         anchorRef={moreAnchorRef}
         align="end"
-        width={540}
+        width={460}
         ariaLabel="Export rules JSON"
       >
         <div className="popover__form">
@@ -163,7 +165,7 @@ export function RulesToolbarActions({ workspace }: RulesToolbarActionsProps): Re
         onOpenChange={setImportOpen}
         anchorRef={moreAnchorRef}
         align="end"
-        width={540}
+        width={460}
         ariaLabel="Import rules JSON"
       >
         <div className="popover__form">

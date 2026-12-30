@@ -7,11 +7,12 @@ This document defines the visual language, exact macOS design tokens, and fronte
 If Apple built a lightweight local MITM proxy for macOS, it would feel calm, crisp, tactile, and indistinguishable from a first-party macOS utility:
 
 - **Native macOS typography**: Authentic `SF Pro` (`-apple-system, "SF Pro Text", "SF Pro Display"`) for all UI chrome and `SF Mono` (`"SF Mono", ui-monospace, Menlo, monospace`) for HTTP wire text, headers, URLs, fingerprints, and tabular metrics.
-- **Warm graphite, measured from System Settings**: Dark canvas `#252322`, sidebar `#2B2624`, grouped rows `#302E2D`. Light canvas `#FFFFFF`, sidebar `#F1EFED`, grouped rows `#F4F3F2`.
+- **Warm graphite, measured from System Settings**: Dark canvas `#252322`, sidebar `#2B2624`, grouped rows `#2C2A29`. Light canvas `#FFFFFF`, sidebar `#F1EFED`, grouped rows `#F4F3F2`.
 - **Flat controls, glass toolbar**: Buttons, popups, fields and segments are flat fills with no outline, gradient or drop shadow. Only toolbar controls get the glass capsule and its hairline rim.
 - **One blue per job**: Accent blue marks switches, an active filter, the default button and the focused selection. Nothing else.
 - **Space, not lines**: No hairlines between rows, panes, sections or segments. Hierarchy comes from weight, tone and spacing. Scroll areas fade at their edge instead of ending in a line. The one exception is a single rule before a destructive menu item.
-- **Sharp at 1x**: Text must be crisp on a 1080p display. Body text is 15px medium at 96% contrast, never 13px regular. Check screenshots at device scale 1, not only Retina.
+- **Native scale**: Sizes come from a real SwiftUI window measured on macOS 27, not from the web. Body text is 13px regular at 85% contrast.
+- **Sharp at 1x**: Text must be crisp on a 1080p display. Keep WebKit's default font smoothing, which draws the same weight as SwiftUI. `antialiased` makes 13px text thin. Check screenshots at device scale 1, not only Retina.
 - **Say it once**: No label repeats what the title, list or value already shows. Descriptions appear only where a setting has a consequence.
 - **Zero visual slop**: No stacked card dashboards, no callout cards, no colored dot status indicators, no pill soup around HTTP methods/statuses, no redundant borders, and no emdashes.
 
@@ -29,16 +30,16 @@ If Apple built a lightweight local MITM proxy for macOS, it would feel calm, cri
 
 ### Type Scale
 
-Desktop scale follows X: 15px body, 20px bold titles.
+The scale is the SwiftUI one: `body` 13, `headline` 13 bold, `title3` 15, `subheadline` 11. No custom letter spacing.
 
 | Role | Size / Line | Weight | Usage |
 | --- | --- | --- | --- |
-| Empty state title | 22 / 28 | 700 | `No Traffic`, `Intercept Is Off` |
-| Window title | 20 / 24 | 700 | Toolbar title |
-| Heading | 17 / 22 | 600 | Sections, pane titles, rule name |
-| Body | 15 / 20 | 500, 600 for names | Rows, controls, menus, table cells |
-| Caption | 13 / 17 | 500 | Row details, column headers, counts |
-| Wire text | 13 / 21 mono | 500 | Raw HTTP, header names and values, JSON |
+| Window title | 15 / 19 | 700 | Toolbar title |
+| Empty state | 15 / 19 | 700 title, 400 message | Both in the secondary color, like `ContentUnavailableView` |
+| Heading | 13 / 16 | 700 sections, 600 panes | Sections, pane titles, rule name |
+| Body | 13 / 16 | 400, 600 for names | Rows, controls, menus, table cells |
+| Caption | 11 / 14 | 400 | Row details, column headers, counts |
+| Wire text | 12 / 18 mono | 400 | Raw HTTP, header names and values, JSON |
 
 Lists lead with the name in semibold and put everything else in the secondary color, like a Messages conversation row.
 
@@ -56,35 +57,37 @@ Setting labels use sentence case. Buttons, menus and titles use Title Case. Appl
 
 ### Edge lines
 
-Every pane shares two lines: **boxes start 14px in** (`--inset-box`) and **text starts 28px in** (`--inset-text`). The sidebar has its own: icons at 22px, 17px labels at 58px, trailing items 22px from the edge. The toolbar is 64px tall and its centre line is the traffic lights' centre (`trafficLightPosition` in `tauri.conf.json`).
+Every pane shares two lines: **boxes start 10px in** (`--inset-box`) and **text starts 20px in** (`--inset-text`). The 220px sidebar uses the same two, with labels at 46px. The toolbar is 52px tall and its centre line is the traffic lights' centre (`trafficLightPosition` in `tauri.conf.json`).
 
 Added 2026-12-30:
 
 - **Settings** is the one exception: its 720px column is centred in the pane. Inside the column the same two lines apply.
-- **Wells and popovers** repeat the pair inside themselves: the box, then text 14px further in. Popover titles and messages sit on the text line.
+- **Wells and popovers** repeat the pair inside themselves: the box, then text 10px further in. Popover titles and messages sit on the text line.
 - **Line numbers** are left-aligned on the text line, in the editor and in the diff.
 - **Bare icons** align by their drawn shape, not their canvas.
-- **Menus** stay 14px from the window edge (`WINDOW_EDGE_INSET_PX`).
+- **Menus** stay 10px from the window edge (`WINDOW_EDGE_INSET_PX`).
 
 ### Controls
 
-- **Heights**: 32px in content, 38px in the toolbar. The toolbar overrides `--control-height`, so primitives have no size prop.
-- **Shapes**: every control is a capsule. Lists and wells use 12px corners, groups 18px.
-- **Switch**: 44x22px track, 27x18px thumb, blue when on.
+- **Heights**: 24px in content, 36px in the toolbar. The toolbar overrides `--control-height` and `--radius-control`, so primitives have no size prop.
+- **Shapes**: 6px corners in content, capsules in the toolbar. Lists and wells use 8px corners, groups 10px.
+- **Toolbar groups**: neighboring icon buttons share one glass capsule (`app-shell__toolbar-group`), as SwiftUI does.
+- **Pointer**: the arrow everywhere. Buttons never show the web hand.
+- **Switch**: 36x16px track, 21x14px thumb, blue when on.
 - **Intercept switch**: the page title is the switch. White when off, muted green (`--accent-green`) when on, with a shimmer that wipes the new color across the text each way. Green is used nowhere else.
 - **Popup** (`SelectMenu`): `filled` in editors, `plain` (secondary value plus chevrons) at the end of a form row.
-- **Segmented control**: a neutral capsule inside a capsule track. Never blue.
+- **Segmented control**: a neutral segment that fills the height of its track. Never blue.
 - **Toggle buttons** (`Aa`, `Regex`, `Pretty`): a normal button with `aria-pressed`.
 - **Filters** live behind one toolbar button that turns blue while a filter is active.
 - **Overflow**: rare actions (import, export, clear) live in the toolbar `MenuButton`.
 
 ### Patterns
 
-- **Form rows** (`FormSection`, `FormGroup`, `FormRow`): label left, control right, 46px rows, no hairlines, border or shadow. Used for Settings, the rule editor, filters and test results. The group's own buttons sit below it, right-aligned. This is the only rounded container allowed in content.
-- **Source list** (`SourceList.css`): 60px rows with a semibold name and a secondary detail line.
+- **Form rows** (`FormSection`, `FormGroup`, `FormRow`): label left, control right, 36px rows, no hairlines, border or shadow. Used for Settings, the rule editor, filters and test results. The group's own buttons sit below it, right-aligned. This is the only rounded container allowed in content.
+- **Source list** (`SourceList.css`): 44px rows with a semibold name and a secondary detail line.
 - **Sidebar toggle**: a bare secondary icon with no background. It sits at the sidebar's trailing edge when open and beside the traffic lights when closed.
 - **Sidebar**: proxy name, address and switch on top, then Intercept, History, Rules, a gap, and Settings.
-- **History table**: host leads in semibold, 38px rows. Selection is solid blue while the table has focus and gray when it does not.
+- **History table**: 24px striped rows under a 28px header. The host is in the primary color and the rest is secondary. Selection is solid blue while the table has focus and gray when it does not.
 - **Rule conditions** read as a sentence: `Host` `does not contain` `value`. Negation lives in the operator.
 - **Rule order**: drag, Option+Up / Option+Down, or right-click.
 

@@ -103,7 +103,7 @@ function SessionPathPopover({
       }}
       anchorRef={anchorRef}
       align="end"
-      width={360}
+      width={320}
       ariaLabel={title}
     >
       <form
@@ -290,20 +290,22 @@ export function HistoryToolbarActions({
 
   return (
     <>
-      <div ref={filterAnchorRef}>
-        <Button
-          variant={filtersActive ? "prominent" : "bordered"}
-          aria-label="Filter"
-          aria-haspopup="dialog"
-          aria-expanded={filterOpen}
-          title="Filter"
-          leadingIcon={<Icon name="filter" />}
-          onClick={() => setFilterOpen((current) => !current)}
-        />
-      </div>
+      <div className="app-shell__toolbar-group">
+        <div ref={filterAnchorRef}>
+          <Button
+            variant={filtersActive ? "prominent" : "bordered"}
+            aria-label="Filter"
+            aria-haspopup="dialog"
+            aria-expanded={filterOpen}
+            title="Filter"
+            leadingIcon={<Icon name="filter" />}
+            onClick={() => setFilterOpen((current) => !current)}
+          />
+        </div>
 
-      <div ref={sessionAnchorRef}>
-        <MenuButton items={moreItems} onSelect={handleMoreAction} ariaLabel="More" />
+        <div ref={sessionAnchorRef}>
+          <MenuButton items={moreItems} onSelect={handleMoreAction} ariaLabel="More" />
+        </div>
       </div>
 
       <div
@@ -323,7 +325,7 @@ export function HistoryToolbarActions({
         onOpenChange={setFilterOpen}
         anchorRef={filterAnchorRef}
         align="end"
-        width={300}
+        width={260}
         ariaLabel="Filter"
         className="history-toolbar__filters"
       >

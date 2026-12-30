@@ -93,8 +93,8 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
     if (width <= 0) {
       return;
     }
-    const ratio = 308 / Math.max(width - 8, 1);
-    setInitialRatio(Math.min(0.5, Math.max(0.2, ratio)));
+    const ratio = 240 / Math.max(width - 8, 1);
+    setInitialRatio(Math.min(0.5, Math.max(0.15, ratio)));
   }, []);
 
   const rules: readonly (InterceptRule | RewriteRule)[] =

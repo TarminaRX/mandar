@@ -15,16 +15,16 @@
     align-items: stretch;
     justify-content: center;
     gap: 8px;
-    height: 88px;
+    height: 72px;
   }
 
   .http-inspector__header--comparison .pane-header__leading {
     align-items: center;
-    flex: 0 0 32px;
+    flex: 0 0 24px;
   }
 
   .http-inspector__header--comparison .pane-header__actions {
-    margin-left: -14px;
+    margin-left: -10px;
   }
 
   .http-inspector__header--comparison .segmented-control {
@@ -38,16 +38,16 @@
     align-items: stretch;
     justify-content: center;
     gap: 8px;
-    height: 88px;
+    height: 72px;
   }
 
   .http-inspector__header .pane-header__leading {
     align-items: center;
-    flex: 0 0 32px;
+    flex: 0 0 24px;
   }
 
   .http-inspector__header .pane-header__actions {
-    margin-left: -14px;
+    margin-left: -10px;
   }
 
   .http-inspector__header .segmented-control {
@@ -78,7 +78,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-shrink: 0;
-  height: 40px;
+  height: 32px;
   padding: 0 var(--inset-box) 0 var(--inset-text);
 }
 
@@ -121,7 +121,7 @@
 
 .http-diff__line {
   display: grid;
-  grid-template-columns: 36px 36px 18px minmax(0, 1fr);
+  grid-template-columns: 30px 30px 16px minmax(0, 1fr);
   align-items: start;
   min-height: var(--leading-mono);
   padding: 0 12px 0 var(--inset-text);

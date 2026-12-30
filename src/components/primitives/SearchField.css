@@ -1,6 +1,6 @@
 .search-field {
-  padding: 0 9px 0 13px;
-  border-radius: var(--radius-capsule);
+  padding: 0 9px 0 11px;
+  border-radius: var(--radius-control);
 }
 
 .search-field__input::-webkit-search-cancel-button,
@@ -14,8 +14,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: var(--radius-capsule);
   background: var(--fill-secondary);
   color: var(--label-primary);
