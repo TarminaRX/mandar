@@ -1,5 +1,5 @@
 .flow-table {
-  --flow-columns: 82px minmax(130px, 1.1fr) 90px minmax(120px, 2fr) 72px 88px 92px 86px;
+  --flow-columns: 82px minmax(130px, 1.1fr) 90px minmax(112px, 2fr) 72px 88px 92px 86px;
   display: flex;
   flex-direction: column;
   width: 100%;

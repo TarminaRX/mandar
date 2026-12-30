@@ -27,3 +27,6 @@ design-appl/
 /target/
 /dist/
 *.brp
+
+# Alignment captures
+.gridlines/

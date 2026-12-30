@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { classNames } from "./classNames";
+import { WINDOW_EDGE_INSET_PX } from "./useAnchoredPosition";
 import { useDismiss } from "./useDismiss";
 import "./menuPanel.css";
 
@@ -114,7 +115,7 @@ export function ContextMenu({
     }
 
     const menuRect = menuElement.getBoundingClientRect();
-    const padding = 8;
+    const padding = WINDOW_EDGE_INSET_PX;
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
 

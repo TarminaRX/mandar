@@ -1,5 +1,7 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 
+export const WINDOW_EDGE_INSET_PX = 14;
+
 export interface AnchoredPosition {
   readonly top: number;
   readonly left: number;
@@ -38,7 +40,7 @@ export function useAnchoredPosition(options: UseAnchoredPositionOptions): Anchor
     align = "start",
     width,
     gap = 6,
-    padding = 8,
+    padding = WINDOW_EDGE_INSET_PX,
     maxHeight: maxHeightOption = 360,
   } = options;
 

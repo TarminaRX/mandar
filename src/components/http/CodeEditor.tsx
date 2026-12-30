@@ -16,6 +16,7 @@ import {
   EditorView,
   drawSelection,
   dropCursor,
+  gutters,
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
@@ -190,6 +191,7 @@ const editorTheme = EditorView.theme({
   ".cm-lineNumbers .cm-gutterElement": {
     minWidth: "calc(var(--inset-text) + 30px)",
     padding: "0 14px 0 var(--inset-text)",
+    textAlign: "left",
   },
   ".cm-activeLine": {
     backgroundColor: "transparent",
@@ -216,7 +218,19 @@ const editorTheme = EditorView.theme({
     backgroundColor: "var(--bg-secondary)",
     color: "var(--label-primary)",
   },
+  ".cm-panels.cm-panels-bottom": {
+    borderTop: "none",
+  },
+  ".cm-panel.cm-search": {
+    padding: "6px var(--inset-box) 8px",
+  },
+  ".cm-panel.cm-search [name=close]": {
+    top: "10px",
+    right: "var(--inset-text)",
+  },
   ".cm-textfield": {
+    marginLeft: "0",
+    padding: "4px 14px",
     backgroundColor: "var(--fill-tertiary)",
     color: "var(--label-primary)",
     border: "none",
@@ -290,6 +304,8 @@ export function CodeEditor({
     const initialReadOnly = readOnlyRef.current;
     const initialPlaceholder = placeholderRef.current;
     const extensions: Extension[] = [
+      // The gutter is transparent, so it scrolls with the code instead of letting long lines slide under it.
+      gutters({ fixed: false }),
       lineNumbers(),
       highlightActiveLine(),
       highlightActiveLineGutter(),

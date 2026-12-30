@@ -58,6 +58,14 @@ Setting labels use sentence case. Buttons, menus and titles use Title Case. Appl
 
 Every pane shares two lines: **boxes start 14px in** (`--inset-box`) and **text starts 28px in** (`--inset-text`). The sidebar has its own: icons at 22px, 17px labels at 58px, trailing items 22px from the edge. The toolbar is 64px tall and its centre line is the traffic lights' centre (`trafficLightPosition` in `tauri.conf.json`).
 
+Added 2026-12-30:
+
+- **Settings** is the one exception: its 720px column is centred in the pane. Inside the column the same two lines apply.
+- **Wells and popovers** repeat the pair inside themselves: the box, then text 14px further in. Popover titles and messages sit on the text line.
+- **Line numbers** are left-aligned on the text line, in the editor and in the diff.
+- **Bare icons** align by their drawn shape, not their canvas.
+- **Menus** stay 14px from the window edge (`WINDOW_EDGE_INSET_PX`).
+
 ### Controls
 
 - **Heights**: 32px in content, 38px in the toolbar. The toolbar overrides `--control-height`, so primitives have no size prop.

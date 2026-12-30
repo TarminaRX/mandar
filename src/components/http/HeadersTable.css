@@ -25,7 +25,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 4px 8px 4px 0;
+  padding: 6px 8px 2px 0;
   background: var(--headers-table-bg);
   color: var(--label-secondary);
   font-size: var(--text-caption);
@@ -139,5 +139,10 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 4px 0 10px calc(var(--headers-table-inset) - 15px);
+  padding: 4px 0 10px calc(var(--headers-table-inset) - 14px);
+}
+
+.headers-table__footer .button {
+  /* The plus icon's canvas is empty for 2px, so 12px puts its ink on the text line. */
+  padding-left: 12px;
 }

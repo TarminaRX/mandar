@@ -18,7 +18,7 @@
 }
 
 .select-menu--filled .select-menu__trigger {
-  padding: 0 11px 0 15px;
+  padding: 0 11px 0 14px;
   border-radius: var(--radius-capsule);
   background: var(--control-bg);
 }
@@ -51,6 +51,11 @@
   justify-content: center;
   flex-shrink: 0;
   color: var(--label-secondary);
+}
+
+.select-menu--plain .select-menu__indicator {
+  /* Cancels the chevrons' empty canvas so they end on the trailing line. */
+  margin-right: -3px;
 }
 
 .select-menu--plain .select-menu__value {

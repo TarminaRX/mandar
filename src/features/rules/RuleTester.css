@@ -23,7 +23,8 @@
   gap: 8px;
   height: 100%;
   font-weight: var(--weight-emphasis);
-  padding-left: 14px;
+  /* The chevron's canvas is empty for 3px closed and 1px open, so 12px keeps both on the text line. */
+  padding-left: 12px;
 }
 
 .rule-tester__chevron {
@@ -47,7 +48,7 @@
 
 .rule-tester__request-row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 
 .rule-tester__method,

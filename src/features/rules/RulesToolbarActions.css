@@ -1,5 +1,7 @@
 .rules-toolbar__popover-editor {
+  --inset-text: 14px;
   height: 260px;
+  padding-top: 4px;
   overflow: hidden;
   border-radius: var(--radius-row);
   background: var(--input-bg);
