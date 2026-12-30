@@ -41,3 +41,75 @@
 .toggle:focus-visible {
   box-shadow: var(--focus-ring);
 }
+
+.toggle--glass {
+  --toggle-progress: 0;
+  transition:
+    --toggle-progress var(--motion-lens),
+    background-color var(--motion-control);
+}
+
+.toggle--glass.is-checked {
+  --toggle-progress: 1;
+}
+
+.toggle--glass .toggle__thumb,
+.toggle--glass.is-checked .toggle__thumb {
+  transform: translateX(calc(var(--toggle-progress) * 13px));
+  transition: none;
+}
+
+.toggle--glass.is-moving .toggle__thumb {
+  animation: toggle-thumb-melt 520ms ease-in-out;
+}
+
+/* The lens is 32x22 and shares its center with the 21x14 thumb. */
+.toggle__lens-carrier {
+  position: absolute;
+  z-index: 1;
+  top: -3px;
+  left: -4.5px;
+  width: 32px;
+  height: 22px;
+  pointer-events: none;
+  animation: toggle-lens-swell 520ms ease-in-out both;
+}
+
+.toggle__lens {
+  inset: 0;
+  border-radius: var(--radius-capsule);
+  box-shadow: var(--lens-shadow);
+  transform: translateX(calc(var(--toggle-progress) * 13px));
+}
+
+.toggle__lens-track {
+  position: absolute;
+  top: 3px;
+  left: calc(4.5px - var(--toggle-progress) * 13px);
+  width: 36px;
+  height: 16px;
+  border-radius: var(--radius-capsule);
+  background: var(--toggle-off-bg);
+}
+
+.toggle.is-checked .toggle__lens-track {
+  background: var(--accent-blue);
+}
+
+@keyframes toggle-thumb-melt {
+  25%,
+  65% {
+    opacity: 0;
+  }
+}
+
+@keyframes toggle-lens-swell {
+  from,
+  to {
+    opacity: 0;
+  }
+  25%,
+  65% {
+    opacity: 1;
+  }
+}

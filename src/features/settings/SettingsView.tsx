@@ -36,6 +36,8 @@ export interface SettingsViewProps {
   readonly caInfo: CaInfo | null;
   readonly theme: ThemePreference;
   readonly onThemeChange: (theme: ThemePreference) => void;
+  readonly liquidGlass: boolean;
+  readonly onLiquidGlassChange: (enabled: boolean) => void;
   readonly onProxyConfigUpdated: (config: ProxyConfig) => void;
   readonly onCaInfoUpdated: (info: CaInfo) => void;
   readonly onError: (message: string) => void;
@@ -165,6 +167,8 @@ export function SettingsView({
   caInfo,
   theme,
   onThemeChange,
+  liquidGlass,
+  onLiquidGlassChange,
   onProxyConfigUpdated,
   onCaInfoUpdated,
   onError,
@@ -633,6 +637,16 @@ export function SettingsView({
                 value={theme}
                 onChange={onThemeChange}
                 ariaLabel="Theme"
+              />
+            </FormRow>
+            <FormRow
+              label="Liquid Glass"
+              description="Experimental. Lets the desktop show through."
+            >
+              <Toggle
+                checked={liquidGlass}
+                onCheckedChange={onLiquidGlassChange}
+                label="Liquid Glass"
               />
             </FormRow>
           </FormGroup>

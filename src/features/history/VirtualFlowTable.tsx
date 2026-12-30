@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
+  type UIEvent,
 } from "react";
 import {
   classifyStatus,
@@ -94,6 +95,11 @@ export function VirtualFlowTable({
   const virtualRows = rowVirtualizer.getVirtualItems();
   const bodyHeight = Math.max(0, rowVirtualizer.getTotalSize() - HEADER_HEIGHT);
 
+  function handleScroll(event: UIEvent<HTMLDivElement>): void {
+    const scrollElement = event.currentTarget;
+    scrollElement.style.setProperty("--flow-table-scroll-top", `${scrollElement.scrollTop}px`);
+  }
+
   function handleRowClick(flow: FlowSummary): void {
     scrollRef.current?.focus({ preventScroll: true });
     onSelectFlow(flow.id);
@@ -158,6 +164,7 @@ export function VirtualFlowTable({
         aria-colcount={8}
         tabIndex={0}
         onKeyDown={handleKeyDown}
+        onScroll={handleScroll}
       >
         <div className="flow-table__header" role="row" aria-rowindex={1}>
           <div role="columnheader" className="flow-table__cell flow-table__cell--id">

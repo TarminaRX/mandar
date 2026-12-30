@@ -6,6 +6,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { LiquidGlassContext } from "./components/glass/LiquidGlassContext";
 import { AppShell } from "./components/layout/AppShell";
 import { Button } from "./components/primitives/Button";
 import { Icon } from "./components/primitives/Icon";
@@ -62,6 +63,7 @@ import {
   startProxy,
   stopProxy,
 } from "./ipc/proxy";
+import { applyWindowGlass, applyWindowTheme } from "./ipc/windowAppearance";
 import "./App.css";
 
 const VIEW_TITLES: Record<WorkspaceView, string> = {
@@ -93,6 +95,7 @@ const DEFAULT_FLOW_QUERY: FlowQuery = {
 };
 
 const THEME_STORAGE_KEY = "brpsuite.theme";
+const LIQUID_GLASS_STORAGE_KEY = "brpsuite.liquidGlass";
 const RUNTIME_UNAVAILABLE_MESSAGE =
   "Tauri runtime is unavailable. Run brpsuite inside the desktop shell.";
 
@@ -115,6 +118,22 @@ function readStoredTheme(): ThemePreference {
 function writeStoredTheme(theme: ThemePreference): void {
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    return;
+  }
+}
+
+function readStoredLiquidGlass(): boolean {
+  try {
+    return window.localStorage.getItem(LIQUID_GLASS_STORAGE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredLiquidGlass(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(LIQUID_GLASS_STORAGE_KEY, enabled ? "on" : "off");
   } catch {
     return;
   }
@@ -248,6 +267,7 @@ export function App(): ReactElement {
   const [flowsRefreshToken, setFlowsRefreshToken] = useState(0);
   const [searchFocusSignal, setSearchFocusSignal] = useState(0);
   const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme());
+  const [liquidGlass, setLiquidGlass] = useState<boolean>(() => readStoredLiquidGlass());
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [ruleDraftRequest, setRuleDraftRequest] = useState<RuleDraftRequest | null>(null);
 
@@ -432,7 +452,38 @@ export function App(): ReactElement {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     writeStoredTheme(theme);
-  }, [theme]);
+    void applyWindowTheme(theme).then((result) => {
+      if (!result.ok) {
+        reportIpcError(result.error);
+      }
+    });
+  }, [theme, reportIpcError]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const rootDataset = document.documentElement.dataset;
+    writeStoredLiquidGlass(liquidGlass);
+    if (!liquidGlass) {
+      rootDataset["glass"] = "off";
+    }
+
+    // The page turns see-through only once the native glass is behind it.
+    void applyWindowGlass(liquidGlass).then((result) => {
+      if (cancelled) {
+        return;
+      }
+      if (!result.ok) {
+        setLiquidGlass(false);
+        reportIpcError(result.error);
+        return;
+      }
+      rootDataset["glass"] = liquidGlass ? "on" : "off";
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [liquidGlass, reportIpcError]);
 
   useEffect(() => {
     if (!isTauriRuntime()) {
@@ -728,6 +779,8 @@ export function App(): ReactElement {
             caInfo={caInfo}
             theme={theme}
             onThemeChange={handleThemeChange}
+            liquidGlass={liquidGlass}
+            onLiquidGlassChange={setLiquidGlass}
             onProxyConfigUpdated={handleProxyConfigUpdated}
             onCaInfoUpdated={handleCaInfoUpdated}
             onError={reportError}
@@ -739,39 +792,41 @@ export function App(): ReactElement {
   }
 
   return (
-    <AppShell
-      activeView={activeView}
-      onSelectView={setActiveView}
-      viewTitle={VIEW_TITLES[activeView]}
-      viewSubtitle={activeView === "history" && flows.length > 0 ? formatFlowCount(flows.length) : null}
-      titleControl={titleControl}
-      sidebarCollapsed={sidebarCollapsed}
-      onToggleSidebar={() => setSidebarCollapsed((previous) => !previous)}
-      pendingInterceptCount={pendingIntercepts.length}
-      proxyRunning={proxyRunning}
-      listenAddress={listenAddress}
-      onStartProxy={() => {
-        void handleStartProxy();
-      }}
-      onStopProxy={() => {
-        void handleStopProxy();
-      }}
-      toolbarActions={toolbarActions}
-    >
-      <div className="app-main">
-        {statusNotice !== null ? (
-          <div className="app-status-line" role="status">
-            <span className="app-status-line__text">{statusNotice}</span>
-            <Button
-              variant="borderless"
-              aria-label="Dismiss message"
-              leadingIcon={<Icon name="close" />}
-              onClick={() => setStatusNotice(null)}
-            />
-          </div>
-        ) : null}
-        <div className="app-view">{renderActiveView()}</div>
-      </div>
-    </AppShell>
+    <LiquidGlassContext.Provider value={liquidGlass}>
+      <AppShell
+        activeView={activeView}
+        onSelectView={setActiveView}
+        viewTitle={VIEW_TITLES[activeView]}
+        viewSubtitle={activeView === "history" && flows.length > 0 ? formatFlowCount(flows.length) : null}
+        titleControl={titleControl}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((previous) => !previous)}
+        pendingInterceptCount={pendingIntercepts.length}
+        proxyRunning={proxyRunning}
+        listenAddress={listenAddress}
+        onStartProxy={() => {
+          void handleStartProxy();
+        }}
+        onStopProxy={() => {
+          void handleStopProxy();
+        }}
+        toolbarActions={toolbarActions}
+      >
+        <div className="app-main">
+          {statusNotice !== null ? (
+            <div className="app-status-line" role="status">
+              <span className="app-status-line__text">{statusNotice}</span>
+              <Button
+                variant="borderless"
+                aria-label="Dismiss message"
+                leadingIcon={<Icon name="close" />}
+                onClick={() => setStatusNotice(null)}
+              />
+            </div>
+          ) : null}
+          <div className="app-view">{renderActiveView()}</div>
+        </div>
+      </AppShell>
+    </LiquidGlassContext.Provider>
   );
 }

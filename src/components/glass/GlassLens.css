@@ -1,0 +1,28 @@
+.glass-lens {
+  position: absolute;
+  overflow: hidden;
+  background: var(--lens-bg);
+  pointer-events: none;
+}
+
+.glass-lens::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--lens-rim);
+}
+
+.glass-lens__filter {
+  position: absolute;
+}
+
+.glass-lens__content,
+.glass-lens__clip {
+  position: absolute;
+  inset: 0;
+}
+
+.glass-lens__clip {
+  overflow: hidden;
+}

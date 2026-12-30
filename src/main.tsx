@@ -4,6 +4,7 @@ import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import { App } from "./App";
+import "./styles/glass.css";
 
 const rootElement = document.getElementById("root");
 if (rootElement === null) {

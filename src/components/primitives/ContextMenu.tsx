@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { MenuLens } from "../glass/MenuLens";
 import { classNames } from "./classNames";
 import { WINDOW_EDGE_INSET_PX } from "./useAnchoredPosition";
 import { useDismiss } from "./useDismiss";
@@ -227,6 +228,17 @@ export function ContextMenu({
           </button>
         );
       })}
+      <MenuLens activeItemId={activeItemId}>
+        {items.map((item) =>
+          item.kind === "separator" ? (
+            <span key={item.id} className="menu-panel__separator" />
+          ) : (
+            <span key={item.id} className="menu-panel__item menu-panel__item--flush">
+              <span className="menu-panel__label">{item.label}</span>
+            </span>
+          ),
+        )}
+      </MenuLens>
     </div>,
     document.body,
   );

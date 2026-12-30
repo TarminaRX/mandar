@@ -91,6 +91,16 @@ Added 2026-12-30:
 - **Rule conditions** read as a sentence: `Host` `does not contain` `value`. Negation lives in the operator.
 - **Rule order**: drag, Option+Up / Option+Down, or right-click.
 
+### Liquid Glass (experimental)
+
+A switch in Settings, off by default. Normal mode must look exactly the same with or without this code.
+
+- **Window**: Tauri's `liquidGlassRegular`, the real `NSGlassEffectView` (macOS 26 and later, plain vibrancy before that). It needs `transparent` and `macOSPrivateApi`, and Apple rejects that private API in the Mac App Store.
+- **Surfaces** (`src/styles/glass.css`): the sidebar is thinly tinted, the canvas stays 80% solid so requests remain readable. Menus and popovers blur what is behind them, and dropdown buttons get the same lit rim.
+- **Lens** (`GlassLens`): segmented controls, switches and the menu highlight (`MenuLens`) bend a live copy of their own content with an SVG displacement map. WebKit cannot refract what is behind an element. The switch is glass only while it moves.
+- **WebKit traps**: move the lens with `transform` and the copy inside it with `left` or `top`. The other way round draws the copy off target. Give the filter a new ID when its size changes.
+- **Never** use glass on rows, wells or text content.
+
 ### Icons
 
 Official SF Symbols in the text color: outline by default, filled when their view is open. No colored tiles. Only the sidebar button is custom. `ICONS.md` lists the symbols and how to add one.

@@ -48,3 +48,51 @@
 .segmented-control__item:focus-visible {
   box-shadow: var(--focus-ring);
 }
+
+.segmented-control--glass {
+  transition: --segmented-index var(--motion-lens);
+}
+
+.segmented-control__lens {
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(100% / var(--segmented-count, 1));
+  border-radius: 7px;
+  box-shadow: var(--lens-shadow);
+  transform: translateX(calc(var(--segmented-index, 0) * 100%));
+}
+
+/* WebKit draws the bent copy off target if it moves by transform, so it moves by left. */
+.segmented-control__lens-labels {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--segmented-index, 0) * -100%);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: center;
+  width: calc(var(--segmented-count, 1) * 100%);
+  color: var(--label-primary);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* The lens shows its own bent copy of the labels, so the flat ones are cut away under it. */
+.segmented-control--glass .segmented-control__item {
+  --lens-start: calc((var(--segmented-index, 0) - var(--item-index)) * 100%);
+  --lens-end: calc((var(--segmented-index, 0) - var(--item-index) + 1) * 100%);
+  mask-image: linear-gradient(
+    90deg,
+    #000 var(--lens-start),
+    transparent var(--lens-start),
+    transparent var(--lens-end),
+    #000 var(--lens-end)
+  );
+}
+
+.segmented-control--glass:has(.segmented-control__item:focus-visible) .segmented-control__lens {
+  box-shadow: var(--focus-ring);
+}

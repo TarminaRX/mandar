@@ -8,6 +8,7 @@ import {
   type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
+import { MenuLens } from "../glass/MenuLens";
 import { classNames } from "./classNames";
 import { Icon } from "./Icon";
 import { useAnchoredPosition } from "./useAnchoredPosition";
@@ -269,6 +270,16 @@ export function SelectMenu<T extends string>({
                   </button>
                 );
               })}
+              <MenuLens activeItemId={activeOptionId}>
+                {options.map((option, optionIndex) => (
+                  <span key={option.value} className="menu-panel__item">
+                    <span className="menu-panel__leading">
+                      {optionIndex === selectedIndex ? <Icon name="check" /> : null}
+                    </span>
+                    <span className="menu-panel__label">{option.label}</span>
+                  </span>
+                ))}
+              </MenuLens>
             </div>,
             document.body,
           )
