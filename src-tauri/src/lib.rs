@@ -6,6 +6,7 @@ use tracing_subscriber::EnvFilter;
 mod commands;
 mod error;
 mod keychain;
+mod main_window;
 
 pub use error::IpcError;
 
@@ -61,6 +62,7 @@ pub fn run() {
             });
 
             app.manage(AppState { proxy_service });
+            main_window::create_main_window(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {
