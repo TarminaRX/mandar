@@ -113,7 +113,11 @@ const editorTheme = EditorView.theme({
   ".cm-cursor, .cm-dropCursor": {
     borderLeftColor: "var(--accent-blue)",
   },
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, .cm-content ::selection": {
+  ".cm-selectionBackground, .cm-content ::selection": {
+    backgroundColor: "var(--accent-blue-tint)",
+  },
+  // CodeMirror colors a focused selection with this exact selector, so a shorter one loses to it.
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
     backgroundColor: "var(--accent-blue-tint)",
   },
   "&.cm-focused .cm-matchingBracket": {
