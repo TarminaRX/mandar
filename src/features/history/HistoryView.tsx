@@ -13,7 +13,7 @@ import {
 import { EmptyState } from "../../components/primitives/EmptyState";
 import { Icon } from "../../components/primitives/Icon";
 import { formatCurlCommand, formatFlowUrl } from "../../domain/httpFormat";
-import { assertNever, type FlowId, type FlowSummary } from "../../domain/types";
+import { assertNever, type FlowDetail, type FlowId, type FlowSummary } from "../../domain/types";
 import { hasWebSocketMessages, isWebSocketFlow } from "../../domain/webSocketMessages";
 import {
   deleteFlow,
@@ -40,10 +40,17 @@ export interface HistoryViewProps {
   readonly flowHistory: FlowHistoryStore;
   readonly hasActiveFilters: boolean;
   readonly onCreateRuleFromFlow: (kind: RuleKind, flow: FlowSummary) => void;
+  readonly onSendToRepeater: (detail: FlowDetail) => void;
   readonly onError: (message: string) => void;
 }
 
 const FLOW_CONTEXT_MENU_ITEMS: readonly ContextMenuItem[] = [
+  {
+    kind: "item",
+    id: "send-to-repeater",
+    label: "Send to Repeater",
+  },
+  { kind: "separator", id: "separator-repeater" },
   {
     kind: "item",
     id: "copy-url",
@@ -74,21 +81,24 @@ const FLOW_CONTEXT_MENU_ITEMS: readonly ContextMenuItem[] = [
   },
 ];
 
-const RULE_MENU_ITEM_IDS: ReadonlySet<string> = new Set([
+const HTTP_ONLY_MENU_ITEM_IDS: ReadonlySet<string> = new Set([
+  "send-to-repeater",
+  "separator-repeater",
   "separator-rule-actions",
   "create-rewrite",
   "create-intercept",
 ]);
 
-// Rules do not apply to WebSockets.
+// Rules and Repeater do not handle WebSockets.
 const WEBSOCKET_CONTEXT_MENU_ITEMS = FLOW_CONTEXT_MENU_ITEMS.filter(
-  (item) => !RULE_MENU_ITEM_IDS.has(item.id),
+  (item) => !HTTP_ONLY_MENU_ITEM_IDS.has(item.id),
 );
 
 export function HistoryView({
   flowHistory,
   hasActiveFilters,
   onCreateRuleFromFlow,
+  onSendToRepeater,
   onError,
 }: HistoryViewProps): ReactElement {
   const { flows } = useSyncExternalStore(flowHistory.subscribe, flowHistory.getHistory);
@@ -129,6 +139,44 @@ export function HistoryView({
     await copyTextToClipboard(formatCurlCommand(result.value));
   }
 
+  const sendFlowToRepeater = useCallback(
+    async (flowId: FlowId): Promise<void> => {
+      const result = await getFlowDetail(flowId);
+      if (!result.ok) {
+        onError(result.error.message);
+        return;
+      }
+      onSendToRepeater(result.value);
+    },
+    [onError, onSendToRepeater],
+  );
+
+  const selectedFlow = selectedFlowId === null ? undefined : findFlow(flows, selectedFlowId);
+  const repeatableFlowId =
+    selectedFlow === undefined || isWebSocketFlow(selectedFlow) ? null : selectedFlow.id;
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      const isRepeaterShortcut =
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "r";
+      if (!isRepeaterShortcut) {
+        return;
+      }
+      event.preventDefault();
+      if (repeatableFlowId !== null && !event.repeat) {
+        void sendFlowToRepeater(repeatableFlowId);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [repeatableFlowId, sendFlowToRepeater]);
+
   async function deleteFlowAction(flow: FlowSummary): Promise<void> {
     const result = await deleteFlow(flow.id);
     if (!result.ok) {
@@ -157,6 +205,9 @@ export function HistoryView({
     }
 
     switch (actionId) {
+      case "send-to-repeater":
+        void sendFlowToRepeater(flow.id);
+        break;
       case "copy-url":
         void copyTextToClipboard(formatFlowUrl(flow));
         break;

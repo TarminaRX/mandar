@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -16,6 +17,7 @@ import {
   assertNever,
   type CaInfo,
   type FlowBatchEvent,
+  type FlowDetail,
   type FlowId,
   type FlowFilter,
   type FlowSummary,
@@ -40,6 +42,9 @@ import {
 } from "./features/history/flowHistoryStore";
 import { HistoryToolbarActions } from "./features/history/HistoryToolbarActions";
 import { HistoryView } from "./features/history/HistoryView";
+import { createRepeaterStore } from "./features/repeater/repeaterStore";
+import { RepeaterToolbarActions } from "./features/repeater/RepeaterToolbarActions";
+import { RepeaterView } from "./features/repeater/RepeaterView";
 import { RulesToolbarActions } from "./features/rules/RulesToolbarActions";
 import { RulesView } from "./features/rules/RulesView";
 import {
@@ -74,11 +79,18 @@ import "./App.css";
 const VIEW_TITLES: Record<WorkspaceView, string> = {
   intercept: "Intercept",
   history: "History",
+  repeater: "Repeater",
   rules: "Rules",
   settings: "Settings",
 };
 
-const VIEW_ORDER: readonly WorkspaceView[] = ["intercept", "history", "rules", "settings"];
+const VIEW_ORDER: readonly WorkspaceView[] = [
+  "intercept",
+  "history",
+  "repeater",
+  "rules",
+  "settings",
+];
 
 const DEFAULT_PROXY_CONFIG: ProxyConfig = {
   listenHost: "127.0.0.1",
@@ -205,6 +217,11 @@ export function App(): ReactElement {
   }, []);
 
   const [flowHistory] = useState(() => createFlowHistoryStore(reportIpcError));
+  const [repeater] = useState(createRepeaterStore);
+  const unseenRepeaterTabCount = useSyncExternalStore(
+    repeater.subscribe,
+    repeater.getUnseenTabCount,
+  );
 
   const handleInterceptResolved = useCallback((flowId: FlowId): void => {
     setPendingIntercepts((previous) =>
@@ -351,6 +368,16 @@ export function App(): ReactElement {
     setRuleDraftRequest({ token: draftTokenRef.current, draft });
     setActiveView("rules");
   }, []);
+
+  const handleSendToRepeater = useCallback(
+    (detail: FlowDetail): void => {
+      const result = repeater.addTabFromFlow(detail);
+      if (!result.ok) {
+        reportError(result.error);
+      }
+    },
+    [repeater, reportError],
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -533,12 +560,10 @@ export function App(): ReactElement {
 
       const key = event.key;
 
-      if (key === "1" || key === "2" || key === "3" || key === "4") {
+      const numberedView = VIEW_ORDER[Number(key) - 1];
+      if (numberedView !== undefined) {
         event.preventDefault();
-        const nextView = VIEW_ORDER[Number(key) - 1];
-        if (nextView !== undefined) {
-          setActiveView(nextView);
-        }
+        setActiveView(numberedView);
         return;
       }
 
@@ -625,6 +650,8 @@ export function App(): ReactElement {
         onSearchFocusHandled={handleSearchFocusHandled}
       />
     );
+  } else if (activeView === "repeater") {
+    toolbarActions = <RepeaterToolbarActions repeater={repeater} />;
   } else if (activeView === "rules") {
     toolbarActions = <RulesToolbarActions workspace={rulesWorkspace} />;
   }
@@ -647,9 +674,12 @@ export function App(): ReactElement {
             flowHistory={flowHistory}
             hasActiveFilters={hasActiveFlowFilters(historyFilter)}
             onCreateRuleFromFlow={handleCreateRuleFromFlow}
+            onSendToRepeater={handleSendToRepeater}
             onError={reportError}
           />
         );
+      case "repeater":
+        return <RepeaterView repeater={repeater} />;
       case "rules":
         return <RulesView workspace={rulesWorkspace} onError={reportError} />;
       case "settings":
@@ -681,7 +711,10 @@ export function App(): ReactElement {
         titleControl={titleControl}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((previous) => !previous)}
-        pendingInterceptCount={pendingIntercepts.length}
+        navigationCounts={{
+          intercept: pendingIntercepts.length,
+          repeater: unseenRepeaterTabCount,
+        }}
         proxyRunning={proxyRunning}
         listenAddress={listenAddress}
         onStartProxy={() => {

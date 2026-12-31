@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::sync::Arc;
 
 use http::header;
@@ -30,16 +31,33 @@ pub(super) async fn send_with_hyper(
     upstream_request: UpstreamRequest,
 ) -> Result<UpstreamResponse, ProxyError> {
     let request = build_upstream_request(upstream_request)?;
-    let response = client
-        .request(request)
-        .await
-        .map_err(|error| ProxyError::Proxy(format!("upstream request failed: {error}")))?;
+    let response = client.request(request).await.map_err(|error| {
+        ProxyError::Proxy(format!(
+            "upstream request failed: {}",
+            describe_error_chain(&error)
+        ))
+    })?;
 
     Ok(UpstreamResponse {
         status: response.status().as_u16(),
         headers: headers_from_http(response.headers()),
         body: Body::from(response.into_body()),
     })
+}
+
+// hyper's own message is only "client error (Connect)". The cause sits in its sources.
+fn describe_error_chain(error: &dyn Error) -> String {
+    let mut description = error.to_string();
+    let mut next_source = error.source();
+    while let Some(source) = next_source {
+        let source_text = source.to_string();
+        if !description.ends_with(&source_text) {
+            description.push_str(": ");
+            description.push_str(&source_text);
+        }
+        next_source = source.source();
+    }
+    description
 }
 
 pub(crate) fn build_upstream_https_connector(
@@ -54,7 +72,7 @@ pub(crate) fn build_upstream_https_connector(
 }
 
 // A WebSocket upgrade only exists in HTTP/1.1, so this client must never negotiate HTTP/2.
-pub(super) fn build_websocket_client(
+pub(super) fn build_http1_client(
     allow_insecure_upstream_tls: bool,
 ) -> Result<HyperClient, ProxyError> {
     let connector = HttpsConnectorBuilder::new()
@@ -197,6 +215,7 @@ fn build_upstream_request(upstream_request: UpstreamRequest) -> Result<Request<B
         method,
         url,
         headers,
+        host_override,
         body,
     } = upstream_request;
     let uri = parse_upstream_uri(&url)?;
@@ -211,6 +230,10 @@ fn build_upstream_request(upstream_request: UpstreamRequest) -> Result<Request<B
 
     for (header_name, header_value) in forwarded_headers(&headers) {
         builder = builder.header(header_name, header_value);
+    }
+
+    if let Some(host) = host_override {
+        builder = builder.header(header::HOST, host);
     }
 
     let should_set_content_length = !body.is_empty()

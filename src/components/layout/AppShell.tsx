@@ -15,7 +15,7 @@ export interface AppShellProps {
   readonly titleControl?: ReactNode;
   readonly sidebarCollapsed: boolean;
   readonly onToggleSidebar: () => void;
-  readonly pendingInterceptCount: number;
+  readonly navigationCounts: Partial<Record<WorkspaceView, number>>;
   readonly proxyRunning: boolean;
   readonly listenAddress: string;
   readonly onStartProxy: () => void;
@@ -34,6 +34,7 @@ interface NavigationItem {
 const NAVIGATION_ITEMS: readonly NavigationItem[] = [
   { view: "intercept", label: "Intercept", icon: "intercept", activeIcon: "interceptSolid" },
   { view: "history", label: "History", icon: "history", activeIcon: "historySolid" },
+  { view: "repeater", label: "Repeater", icon: "repeater", activeIcon: "repeaterSolid" },
   { view: "rules", label: "Rules", icon: "rules", activeIcon: "rules" },
   { view: "settings", label: "Settings", icon: "settings", activeIcon: "settingsSolid" },
 ];
@@ -46,7 +47,7 @@ export function AppShell({
   titleControl,
   sidebarCollapsed,
   onToggleSidebar,
-  pendingInterceptCount,
+  navigationCounts,
   proxyRunning,
   listenAddress,
   onStartProxy,
@@ -123,6 +124,7 @@ export function AppShell({
         <nav className="app-shell__nav" aria-label="Primary">
           {NAVIGATION_ITEMS.map((item) => {
             const isActive = item.view === activeView;
+            const itemCount = navigationCounts[item.view] ?? 0;
             return (
               <button
                 key={item.view}
@@ -137,10 +139,8 @@ export function AppShell({
               >
                 <Icon name={isActive ? item.activeIcon : item.icon} className="app-shell__nav-icon" />
                 <span className="app-shell__nav-label">{item.label}</span>
-                {item.view === "intercept" && pendingInterceptCount > 0 ? (
-                  <span className="app-shell__nav-count tabular-nums">
-                    {pendingInterceptCount}
-                  </span>
+                {itemCount > 0 ? (
+                  <span className="app-shell__nav-count tabular-nums">{itemCount}</span>
                 ) : null}
               </button>
             );

@@ -12,7 +12,8 @@
   height: 100%;
 }
 
-.code-editor .cm-editor.cm-focused {
+.code-editor .cm-editor.cm-focused,
+.code-editor .cm-content:focus-visible {
   box-shadow: none;
 }
 

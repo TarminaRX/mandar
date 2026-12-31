@@ -4,6 +4,7 @@ pub mod error;
 pub mod intercept;
 pub mod pipeline;
 pub mod proxy;
+mod repeater;
 pub mod rules;
 pub mod storage;
 pub mod types;

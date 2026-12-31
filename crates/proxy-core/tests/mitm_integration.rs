@@ -16,8 +16,8 @@ use hyper_util::rt::TokioIo;
 use proxy_core::{
     CaExportFormat, Combinator, Condition, ConditionField, Direction, FlowDetail, FlowQuery,
     FlowSummary, HttpHeader, ImpersonationConfig, InterceptDecision, InterceptEvent, JsonPatchOp,
-    MatchMode, PendingIntercept, ProxyConfig, ProxyError, ProxyService, RewriteAction, RewriteRule,
-    RuleId, Storage, WebSocketSender,
+    MatchMode, PendingIntercept, ProxyConfig, ProxyError, ProxyService, RepeaterBody,
+    RepeaterRequest, RepeaterSendId, RewriteAction, RewriteRule, RuleId, Storage, WebSocketSender,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1839,4 +1839,192 @@ async fn secure_websockets_are_relayed_while_impersonating() {
         ..ImpersonationConfig::default()
     })
     .await;
+}
+
+fn stopped_proxy(config: ProxyConfig) -> ProxyService {
+    let storage = Storage::open_in_memory().expect("open in-memory storage");
+    ProxyService::new_with_config(&unique_temp_dir("repeater"), storage, config)
+        .expect("create proxy")
+}
+
+fn repeater_send_id(id: &str) -> RepeaterSendId {
+    RepeaterSendId(id.to_owned())
+}
+
+fn find_captured_header<'a>(request: &'a CapturedHttpRequest, name: &str) -> Option<&'a str> {
+    request
+        .headers
+        .iter()
+        .find(|(header_name, _)| header_name.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+}
+
+async fn spawn_recording_server(
+    response: fn() -> HttpResponseSpec,
+) -> (SocketAddr, Arc<Mutex<Vec<CapturedHttpRequest>>>) {
+    let received_requests = Arc::new(Mutex::new(Vec::new()));
+    let requests_for_handler = received_requests.clone();
+    let (address, _server_task) = spawn_http_server(Arc::new(move |request| {
+        requests_for_handler
+            .lock()
+            .expect("lock received requests")
+            .push(request);
+        response()
+    }))
+    .await;
+    (address, received_requests)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn repeater_sends_the_request_as_written_while_the_proxy_is_off() {
+    let (address, received_requests) = spawn_recording_server(|| HttpResponseSpec {
+        status: 404,
+        headers: vec![("Content-Encoding".to_owned(), "gzip".to_owned())],
+        body: gzip_encode(b"nothing here"),
+    })
+    .await;
+    let proxy = stopped_proxy(ProxyConfig::default());
+
+    let response = proxy
+        .send_repeater_request(
+            repeater_send_id("first"),
+            RepeaterRequest {
+                method: "PATCH".to_owned(),
+                url: format!("http://{address}/a/../b?c=1"),
+                headers: vec![
+                    header("Host", "internal.example"),
+                    header("X-Token", "abc"),
+                    header("Content-Length", "9999"),
+                ],
+                body: RepeaterBody::Text {
+                    text: "one\r\ntwo".to_owned(),
+                },
+            },
+        )
+        .await
+        .expect("repeater response");
+
+    assert_eq!(response.status, 404);
+    assert_eq!(response.message.body_text.as_deref(), Some("nothing here"));
+    assert!(!response.body_truncated);
+
+    let received = received_requests.lock().expect("lock received requests")[0].clone();
+    assert_eq!(received.method, "PATCH");
+    assert_eq!(received.path, "/a/../b");
+    assert_eq!(received.query.as_deref(), Some("c=1"));
+    assert_eq!(received.body, b"one\r\ntwo");
+    assert_eq!(
+        find_captured_header(&received, "host"),
+        Some("internal.example")
+    );
+    assert_eq!(find_captured_header(&received, "x-token"), Some("abc"));
+    assert_eq!(find_captured_header(&received, "content-length"), Some("8"));
+
+    let recorded_flows = proxy
+        .query_flows(FlowQuery::default())
+        .await
+        .expect("query flows");
+    assert!(recorded_flows.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn repeater_sends_binary_bodies_and_cuts_off_large_responses() {
+    let (address, received_requests) = spawn_recording_server(|| HttpResponseSpec {
+        status: 200,
+        headers: Vec::new(),
+        body: vec![b'a'; 100],
+    })
+    .await;
+    let proxy = stopped_proxy(ProxyConfig {
+        max_body_capture_bytes: 64,
+        ..ProxyConfig::default()
+    });
+
+    let response = proxy
+        .send_repeater_request(
+            repeater_send_id("binary"),
+            RepeaterRequest {
+                method: "POST".to_owned(),
+                url: format!("http://{address}/upload"),
+                headers: Vec::new(),
+                body: RepeaterBody::Binary {
+                    base64: "AAH/".to_owned(),
+                },
+            },
+        )
+        .await
+        .expect("repeater response");
+
+    assert_eq!(response.message.size_bytes, 64);
+    assert!(response.body_truncated);
+
+    let received = received_requests.lock().expect("lock received requests")[0].clone();
+    assert_eq!(received.body, [0x00, 0x01, 0xff]);
+    assert_eq!(
+        find_captured_header(&received, "host"),
+        Some(address.to_string().as_str())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn repeater_requests_can_be_cancelled() {
+    let silent_listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind silent server");
+    let address = silent_listener.local_addr().expect("silent server address");
+    let proxy = stopped_proxy(ProxyConfig::default());
+
+    let sending_proxy = proxy.clone();
+    let send_task = tokio::spawn(async move {
+        sending_proxy
+            .send_repeater_request(
+                repeater_send_id("slow"),
+                RepeaterRequest {
+                    method: "GET".to_owned(),
+                    url: format!("http://{address}/"),
+                    headers: Vec::new(),
+                    body: RepeaterBody::Text {
+                        text: String::new(),
+                    },
+                },
+            )
+            .await
+    });
+    let _connection = silent_listener.accept().await.expect("accept connection");
+    proxy.cancel_repeater_request(&repeater_send_id("slow"));
+
+    let result = tokio::time::timeout(Duration::from_secs(5), send_task)
+        .await
+        .expect("cancelled in time")
+        .expect("join send task");
+    assert!(matches!(result, Err(ProxyError::RepeaterCancelled)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn repeater_explains_why_a_connection_failed() {
+    let unused_listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind unused port");
+    let address = unused_listener.local_addr().expect("unused address");
+    drop(unused_listener);
+
+    let error = stopped_proxy(ProxyConfig::default())
+        .send_repeater_request(
+            repeater_send_id("refused"),
+            RepeaterRequest {
+                method: "GET".to_owned(),
+                url: format!("http://{address}/"),
+                headers: Vec::new(),
+                body: RepeaterBody::Text {
+                    text: String::new(),
+                },
+            },
+        )
+        .await
+        .expect_err("connection is refused");
+
+    assert!(
+        error.to_string().contains("refused"),
+        "unhelpful error: {error}"
+    );
 }

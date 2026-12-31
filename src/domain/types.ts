@@ -1,6 +1,7 @@
 export type FlowId = number & { readonly __brand: "FlowId" };
 export type RuleId = string & { readonly __brand: "RuleId" };
 export type WebSocketMessageId = number & { readonly __brand: "WebSocketMessageId" };
+export type RepeaterSendId = string & { readonly __brand: "RepeaterSendId" };
 
 export function asFlowId(value: number): FlowId {
   return value as FlowId;
@@ -10,9 +11,13 @@ export function asRuleId(value: string): RuleId {
   return value as RuleId;
 }
 
+export function asRepeaterSendId(value: string): RepeaterSendId {
+  return value as RepeaterSendId;
+}
+
 export type Direction = "request" | "response";
 
-export type WorkspaceView = "intercept" | "history" | "rules" | "settings";
+export type WorkspaceView = "intercept" | "history" | "repeater" | "rules" | "settings";
 
 export type ThemePreference = "system" | "light" | "dark";
 
@@ -86,6 +91,24 @@ export interface WebSocketMessageDetail {
   readonly summary: WebSocketMessageSummary;
   readonly payload: WebSocketPayload;
   readonly isTruncated: boolean;
+}
+
+export type RepeaterBody =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "binary"; readonly base64: string };
+
+export interface RepeaterRequest {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: readonly HttpHeader[];
+  readonly body: RepeaterBody;
+}
+
+export interface RepeaterResponse {
+  readonly status: number;
+  readonly message: FlowMessageSnapshot;
+  readonly bodyTruncated: boolean;
+  readonly totalMs: number;
 }
 
 export interface PendingIntercept {

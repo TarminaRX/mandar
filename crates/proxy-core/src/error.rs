@@ -31,6 +31,12 @@ pub enum ProxyError {
     #[error("proxy error: {0}")]
     Proxy(String),
 
+    #[error("{0}")]
+    RepeaterFailed(String),
+
+    #[error("request cancelled")]
+    RepeaterCancelled,
+
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 

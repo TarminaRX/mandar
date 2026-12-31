@@ -3,8 +3,9 @@ use std::path::Path;
 use proxy_core::{
     CaAuthority, CaExportFormat, CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery,
     FlowSummary, ImpersonationProfileInfo, InterceptDecision, InterceptEvent, InterceptRule,
-    PendingIntercept, ProxyConfig, ProxyStatus, RewriteRule, RuleId, RuleTestInput, RuleTestResult,
-    WebSocketMessageDetail, WebSocketMessageId, WebSocketMessagePage,
+    PendingIntercept, ProxyConfig, ProxyStatus, RepeaterRequest, RepeaterResponse, RepeaterSendId,
+    RewriteRule, RuleId, RuleTestInput, RuleTestResult, WebSocketMessageDetail, WebSocketMessageId,
+    WebSocketMessagePage,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -342,6 +343,24 @@ pub async fn test_rule_match(
         .test_rule_match(input)
         .await
         .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub async fn send_repeater_request(
+    state: State<'_, AppState>,
+    send_id: RepeaterSendId,
+    request: RepeaterRequest,
+) -> Result<RepeaterResponse, IpcError> {
+    state
+        .proxy_service
+        .send_repeater_request(send_id, request)
+        .await
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub fn cancel_repeater_request(state: State<'_, AppState>, send_id: RepeaterSendId) {
+    state.proxy_service.cancel_repeater_request(&send_id);
 }
 
 #[tauri::command]

@@ -126,6 +126,7 @@ fn request(method: &str, url: String, headers: &[(&str, &str)], body: &str) -> U
                 value: (*value).to_owned(),
             })
             .collect(),
+        host_override: None,
         body: body.as_bytes().to_vec(),
     }
 }
@@ -190,6 +191,25 @@ async fn request_reaches_the_server_exactly_as_the_client_wrote_it() {
         server.address
     );
     assert_eq!(received_request, expected_request);
+}
+
+#[tokio::test]
+async fn host_override_replaces_the_host_from_the_url() {
+    let mut server = TlsServer::start().await;
+    let mut request = request(
+        "GET",
+        server.url("/"),
+        &[("host", "internal.example"), ("x-last", "9")],
+        "",
+    );
+    request.host_override = Some("internal.example".to_owned());
+
+    let (received_request, _) = exchange(request, &mut server, EMPTY_RESPONSE).await;
+
+    assert_eq!(
+        received_request,
+        "GET / HTTP/1.1\r\nHost: internal.example\r\nX-Last: 9\r\n\r\n"
+    );
 }
 
 #[tokio::test]

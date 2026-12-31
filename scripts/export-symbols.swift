@@ -21,6 +21,9 @@ let symbolExports: [SymbolExport] = [
     SymbolExport(glyphName: "history", symbolName: "clock", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "historySolid", symbolName: "clock.fill", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "historyLarge", symbolName: "clock.fill", canvas: 40, pointSize: 36, weight: .regular),
+    SymbolExport(glyphName: "repeater", symbolName: "repeat.circle", canvas: 20, pointSize: 17, weight: .regular),
+    SymbolExport(glyphName: "repeaterSolid", symbolName: "repeat.circle.fill", canvas: 20, pointSize: 17, weight: .regular),
+    SymbolExport(glyphName: "repeaterLarge", symbolName: "repeat.circle.fill", canvas: 40, pointSize: 36, weight: .regular),
     SymbolExport(glyphName: "rules", symbolName: "switch.2", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "rulesLarge", symbolName: "switch.2", canvas: 40, pointSize: 36, weight: .regular),
     SymbolExport(glyphName: "settings", symbolName: "gearshape", canvas: 20, pointSize: 17, weight: .regular),
@@ -30,6 +33,8 @@ let symbolExports: [SymbolExport] = [
     SymbolExport(glyphName: "plus", symbolName: "plus", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "play", symbolName: "play.fill", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "pause", symbolName: "pause.fill", canvas: 20, pointSize: 17, weight: .regular),
+    SymbolExport(glyphName: "back", symbolName: "chevron.left", canvas: 20, pointSize: 17, weight: .regular),
+    SymbolExport(glyphName: "forward", symbolName: "chevron.right", canvas: 20, pointSize: 17, weight: .regular),
     SymbolExport(glyphName: "plusSmall", symbolName: "plus", canvas: 16, pointSize: 13, weight: .regular),
     SymbolExport(glyphName: "minus", symbolName: "minus", canvas: 16, pointSize: 13, weight: .regular),
     SymbolExport(glyphName: "search", symbolName: "magnifyingglass", canvas: 16, pointSize: 13, weight: .regular),
@@ -68,13 +73,15 @@ func loadOutline(for export: SymbolExport) throws -> CGPath {
         throw SymbolExportError.missingOutline(export.symbolName)
     }
     let symbolOutline = outline as! CGPath
-    if export.symbolName == "xmark.circle.fill" {
+    if symbolsWithFilledMarks.contains(export.symbolName) {
         return cutMarkOutOfCircle(symbolOutline)
     }
     return symbolOutline
 }
 
-// This symbol stores its X as a second filled shape, which would vanish into the circle.
+// These symbols store their mark as a second filled shape, which would vanish into the circle.
+let symbolsWithFilledMarks: Set<String> = ["xmark.circle.fill", "repeat.circle.fill"]
+
 func cutMarkOutOfCircle(_ outline: CGPath) -> CGPath {
     let subpaths = splitSubpaths(of: outline)
     guard let circle = subpaths.max(by: { $0.boundingBoxOfPath.width < $1.boundingBoxOfPath.width }) else {

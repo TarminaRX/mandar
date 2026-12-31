@@ -52,7 +52,7 @@ impl CurlRequest {
                 target.path_and_query()
             ))?,
             method: c_string(method.as_str())?,
-            header_lines: header_lines(&request.headers)?,
+            header_lines: header_lines(&request.headers, request.host_override.as_deref())?,
             header_order: c_string(header_order(&request.headers))?,
             resolved_host: target.resolve().await?,
             sends_body: !skips_response_body
@@ -122,18 +122,21 @@ impl UpstreamTarget {
     }
 }
 
-fn header_lines(headers: &[HttpHeader]) -> Result<Vec<CString>, ProxyError> {
+fn header_lines(
+    headers: &[HttpHeader],
+    host_override: Option<&str>,
+) -> Result<Vec<CString>, ProxyError> {
     let mut lines = Vec::with_capacity(headers.len() + HEADERS_CURL_WOULD_ADD.len());
 
+    if let Some(host) = host_override {
+        lines.push(header_line("Host", host.as_bytes())?);
+    }
+
     for (name, value) in forwarded_headers(headers) {
-        let mut line = wire_header_name(name.as_str()).into_bytes();
-        if value.is_empty() {
-            line.push(b';');
-        } else {
-            line.extend_from_slice(b": ");
-            line.extend_from_slice(value.as_bytes());
-        }
-        lines.push(c_string(line)?);
+        lines.push(header_line(
+            &wire_header_name(name.as_str()),
+            value.as_bytes(),
+        )?);
     }
     if accepts_trailers(headers) {
         lines.push(c_string("Te: trailers")?);
@@ -145,6 +148,17 @@ fn header_lines(headers: &[HttpHeader]) -> Result<Vec<CString>, ProxyError> {
     }
 
     Ok(lines)
+}
+
+fn header_line(wire_name: &str, value: &[u8]) -> Result<CString, ProxyError> {
+    let mut line = wire_name.as_bytes().to_vec();
+    if value.is_empty() {
+        line.push(b';');
+    } else {
+        line.extend_from_slice(b": ");
+        line.extend_from_slice(value);
+    }
+    c_string(line)
 }
 
 fn header_order(headers: &[HttpHeader]) -> String {

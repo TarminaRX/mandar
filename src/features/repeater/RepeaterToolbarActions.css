@@ -1,0 +1,13 @@
+.repeater-toolbar__target {
+  flex: 0 1 480px;
+  min-width: 160px;
+  padding: 0 14px;
+}
+
+.repeater-toolbar__target:not(:focus-within) {
+  box-shadow: var(--glass-rim);
+}
+
+.repeater-toolbar__send {
+  min-width: 78px;
+}

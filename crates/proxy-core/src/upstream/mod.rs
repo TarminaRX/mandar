@@ -13,8 +13,7 @@ use crate::types::{HttpHeader, ImpersonationProfileInfo, ProxyConfig};
 
 pub(crate) use hyper_client::build_upstream_https_connector;
 use hyper_client::{
-    build_hyper_client, build_websocket_client, open_websocket_with_hyper, send_with_hyper,
-    HyperClient,
+    build_http1_client, build_hyper_client, open_websocket_with_hyper, send_with_hyper, HyperClient,
 };
 #[cfg(feature = "impersonate")]
 use impersonation::Impersonator;
@@ -23,6 +22,8 @@ pub(crate) struct UpstreamRequest {
     pub(crate) method: String,
     pub(crate) url: String,
     pub(crate) headers: Vec<HttpHeader>,
+    /// A `Host` value to send instead of the URL's own. `headers` never decides it.
+    pub(crate) host_override: Option<String>,
     pub(crate) body: Vec<u8>,
 }
 
@@ -48,7 +49,7 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> WebSocketConnection for T {}
 #[derive(Clone)]
 pub(crate) struct UpstreamTransport {
     hyper_client: HyperClient,
-    websocket_client: HyperClient,
+    http1_client: HyperClient,
     #[cfg(feature = "impersonate")]
     impersonator: Option<Impersonator>,
 }
@@ -60,7 +61,7 @@ impl UpstreamTransport {
     ) -> Result<Self, ProxyError> {
         Ok(Self {
             hyper_client: build_hyper_client(connector),
-            websocket_client: build_websocket_client(config.allow_insecure_upstream_tls)?,
+            http1_client: build_http1_client(config.allow_insecure_upstream_tls)?,
             #[cfg(feature = "impersonate")]
             impersonator: Impersonator::from_config(config)?,
         })
@@ -77,7 +78,13 @@ impl UpstreamTransport {
             }
         }
 
-        send_with_hyper(&self.hyper_client, request).await
+        // Over HTTP/2 the server would see both names, because hyper takes `:authority` from the URL.
+        let client = if request.host_override.is_some() {
+            &self.http1_client
+        } else {
+            &self.hyper_client
+        };
+        send_with_hyper(client, request).await
     }
 
     pub(crate) async fn open_websocket(
@@ -91,7 +98,7 @@ impl UpstreamTransport {
             }
         }
 
-        open_websocket_with_hyper(&self.websocket_client, handshake).await
+        open_websocket_with_hyper(&self.http1_client, handshake).await
     }
 }
 
@@ -113,6 +120,14 @@ pub(crate) fn headers_from_http(headers: &http::HeaderMap) -> Vec<HttpHeader> {
             value: String::from_utf8_lossy(value.as_bytes()).into_owned(),
         })
         .collect()
+}
+
+/// Drops the "proxy error" prefix, which callers add themselves or do not want.
+pub(crate) fn upstream_error_message(error: ProxyError) -> String {
+    match error {
+        ProxyError::Proxy(message) => message,
+        other => other.to_string(),
+    }
 }
 
 fn forwarded_headers(headers: &[HttpHeader]) -> Vec<(HeaderName, HeaderValue)> {

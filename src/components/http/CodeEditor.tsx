@@ -31,6 +31,34 @@ export interface CodeEditorProps {
   readonly className?: string;
 }
 
+interface TextChange {
+  readonly from: number;
+  readonly to: number;
+  readonly insert: string;
+}
+
+function findTextChange(before: string, after: string): TextChange {
+  const sharedLength = Math.min(before.length, after.length);
+  let from = 0;
+  while (from < sharedLength && before[from] === after[from]) {
+    from += 1;
+  }
+
+  let suffixLength = 0;
+  while (
+    suffixLength < sharedLength - from &&
+    before[before.length - 1 - suffixLength] === after[after.length - 1 - suffixLength]
+  ) {
+    suffixLength += 1;
+  }
+
+  return {
+    from,
+    to: before.length - suffixLength,
+    insert: after.slice(from, after.length - suffixLength),
+  };
+}
+
 const indentAfterOpenBracket = indentService.of((context, position) => {
   const line = context.state.doc.lineAt(position);
   const textBeforePosition = line.text.slice(0, position - line.from);
@@ -245,23 +273,18 @@ export function CodeEditor({
       return;
     }
 
-    // New text in a read-only editor is a different message, so the old selection means nothing.
-    const selection = readOnlyRef.current ? { anchor: 0, head: 0 } : view.state.selection.main;
-    const nextAnchor = Math.min(selection.anchor, value.length);
-    const nextHead = Math.min(selection.head, value.length);
-
     externalSyncRef.current = true;
-    view.dispatch({
-      changes: {
-        from: 0,
-        to: currentDocument.length,
-        insert: value,
-      },
-      selection: {
-        anchor: nextAnchor,
-        head: nextHead,
-      },
-    });
+    if (readOnlyRef.current) {
+      // New text in a read-only editor is a different message, so the old selection means nothing.
+      view.dispatch({
+        changes: { from: 0, to: currentDocument.length, insert: value },
+        selection: { anchor: 0 },
+      });
+    } else {
+      // Replacing only what differs keeps the cursor beside the text it was in.
+      const nextDocument = value.replace(/\r\n?/g, "\n");
+      view.dispatch({ changes: findTextChange(currentDocument, nextDocument) });
+    }
     externalSyncRef.current = false;
   }, [value]);
 

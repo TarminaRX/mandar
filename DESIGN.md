@@ -88,12 +88,13 @@ Added 2026-12-30:
 - **Form rows** (`FormSection`, `FormGroup`, `FormRow`): label left, control right, 36px rows, no hairlines, border or shadow. Used for Settings, the rule editor, filters and test results. The group's own buttons sit below it, right-aligned. This is the only rounded container allowed in content.
 - **Source list** (`SourceList.css`): 44px rows with a semibold name and a secondary detail line.
 - **Sidebar toggle**: a bare secondary icon with no background. It sits at the sidebar's trailing edge when open and beside the traffic lights when closed.
-- **Sidebar**: proxy name, address and switch on top, then Intercept, History, Rules, a gap, and Settings.
+- **Sidebar**: proxy name, address and switch on top, then Intercept, History, Repeater, Rules, a gap, and Settings.
 - **History table**: 24px striped rows under a 28px header. The host is in the primary color and the rest is secondary. Selection is solid blue while the table has focus and gray when it does not. Older flows load while scrolling, and the count reads `500+ flows` until the oldest is in. At the top the list is live; anywhere else the rows being read stay put.
 - **Inspector**: keeps its tab and stays on screen while the next flow loads. No loading flash between flows.
 - **Motion**: the window draws at the display's full refresh rate (`src-tauri/src/main_window.rs`), so keep each frame's work under 7ms.
 - **Motion blur** (`src/components/motion/`): pages, tabs, flows, rules, menus, switches and the sidebar blur briefly and settle sharp (`useMotionBlur`). Fast scrolling blurs through one overlay (`ScrollMotionBlur`), and reading speed stays sharp. Mark a header that stays put in a scroller with `data-scroll-header`. Nothing is blurred at rest or while typing, and Reduce Motion turns it all off.
 - **WebSocket flows** open a message list in the same table style, oldest first. It follows new messages while scrolled to the end. `Messages` and `Handshake` share one segmented control.
+- **Repeater**: the target address sits in the toolbar like a browser's address field, with history arrows and Send beside it. Send turns into Cancel in place while a request is out. Tabs are 24px, with a neutral fill on the active one, and are named after their request until renamed. Problems with a request show in the response pane, not the status line. Requests sent from History stay in the background and add to a count in the sidebar until Repeater is opened.
 - **Rule conditions** read as a sentence: `Host` `does not contain` `value`. Negation lives in the operator.
 - **Rule order**: drag, Option+Up / Option+Down, or right-click.
 

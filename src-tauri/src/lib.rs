@@ -103,6 +103,8 @@ pub fn run() {
             commands::delete_rewrite_rule,
             commands::reorder_rewrite_rules,
             commands::test_rule_match,
+            commands::send_repeater_request,
+            commands::cancel_repeater_request,
             commands::subscribe_flows,
             commands::subscribe_intercepts
         ]);

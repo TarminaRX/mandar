@@ -34,12 +34,14 @@ Point sizes are the ones SwiftUI uses, measured on macOS 27. The canvas and its 
 | --- | --- |
 | Intercept | `pause.circle`, `pause.circle.fill` |
 | History | `clock`, `clock.fill` |
+| Repeater | `repeat.circle`, `repeat.circle.fill` |
 | Rules | `switch.2` |
 | Settings | `gearshape`, `gearshape.fill` |
 | Filter | `line.3.horizontal.decrease` |
 | More | `ellipsis` |
 | Turn Intercept on, off | `play.fill`, `pause.fill` |
 | Add, remove | `plus`, `minus` |
+| Repeater history | `chevron.left`, `chevron.right` |
 | Search, clear | `magnifyingglass`, `xmark.circle.fill` |
 | Close | `xmark` |
 | Modified | `pencil` |

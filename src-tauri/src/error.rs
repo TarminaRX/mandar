@@ -56,6 +56,8 @@ impl From<ProxyError> for IpcError {
             ProxyError::InterceptClosed => "intercept_closed",
             ProxyError::Ca(_) => "ca_error",
             ProxyError::Proxy(_) => "proxy_error",
+            ProxyError::RepeaterFailed(_) => "repeater_failed",
+            ProxyError::RepeaterCancelled => "repeater_cancelled",
             ProxyError::Io(_) => "io_error",
             ProxyError::Validation(_) => "validation_error",
         };

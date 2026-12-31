@@ -19,17 +19,20 @@ use crate::ca::{CaAuthority, CaExportFormat};
 use crate::error::ProxyError;
 use crate::intercept::InterceptQueue;
 use crate::pipeline::{run_storage_blocking, FlowBatcher, FlowContext, Pipeline, RequestOutcome};
+use crate::repeater::Repeater;
 use crate::rules;
 use crate::storage::Storage;
 use crate::types::{
     CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery, FlowSummary, HttpHeader,
     ImpersonationProfileInfo, InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept,
-    ProxyConfig, ProxyStatus, RewriteRule, RuleId, RuleTestInput, RuleTestResult,
-    WebSocketMessageDetail, WebSocketMessageId, WebSocketMessagePage,
+    ProxyConfig, ProxyStatus, RepeaterRequest, RepeaterResponse, RepeaterSendId, RewriteRule,
+    RuleId, RuleTestInput, RuleTestResult, WebSocketMessageDetail, WebSocketMessageId,
+    WebSocketMessagePage,
 };
 use crate::upstream::{
     available_impersonation_profiles, build_upstream_https_connector, headers_from_http,
-    UpstreamRequest, UpstreamResponse, UpstreamTransport, WebSocketResponse,
+    upstream_error_message, UpstreamRequest, UpstreamResponse, UpstreamTransport,
+    WebSocketResponse,
 };
 use crate::websocket::{run_websocket_tunnel, WebSocketRecorder};
 
@@ -54,6 +57,7 @@ struct ProxyServiceInner {
     ca: RwLock<CaAuthority>,
     pipeline: Pipeline,
     runtime: Mutex<ProxyRuntime>,
+    repeater: Repeater,
     flusher_shutdown: CancellationToken,
     flusher_started: AtomicBool,
 }
@@ -126,6 +130,7 @@ impl ProxyService {
                 ca: RwLock::new(ca),
                 pipeline,
                 runtime: Mutex::new(ProxyRuntime::default()),
+                repeater: Repeater::default(),
                 flusher_shutdown: CancellationToken::new(),
                 flusher_started: AtomicBool::new(false),
             }),
@@ -422,6 +427,19 @@ impl ProxyService {
         rules::test_rule_match(&input, &intercept_rules, &rewrite_rules)
     }
 
+    pub async fn send_repeater_request(
+        &self,
+        send_id: RepeaterSendId,
+        request: RepeaterRequest,
+    ) -> Result<RepeaterResponse, ProxyError> {
+        let config = self.inner.pipeline.read_config();
+        self.inner.repeater.send(send_id, request, &config).await
+    }
+
+    pub fn cancel_repeater_request(&self, send_id: &RepeaterSendId) {
+        self.inner.repeater.cancel(send_id);
+    }
+
     pub fn subscribe_flows(&self) -> broadcast::Receiver<FlowBatchEvent> {
         self.ensure_flusher_started();
         self.inner.pipeline.subscribe_flows()
@@ -707,6 +725,7 @@ impl ProxyHandler {
             method: final_method,
             url: final_url,
             headers: final_headers,
+            host_override: None,
             body: final_body,
         };
         let upstream_response = match self.upstream.send(upstream_request).await {
@@ -796,6 +815,7 @@ impl ProxyHandler {
                 method: parts.method.to_string(),
                 url,
                 headers,
+                host_override: None,
                 body: Vec::new(),
             })
             .await;
@@ -969,6 +989,7 @@ impl ProxyHandler {
                 method: parts.method.to_string(),
                 url,
                 headers,
+                host_override: None,
                 body,
             })
             .await?;
@@ -1242,14 +1263,6 @@ fn build_response_with_content_type(
     response_builder
         .body(Body::from(body))
         .unwrap_or_else(|_| Response::new(Body::empty()))
-}
-
-/// `error_response_parts` adds the "proxy error" prefix itself.
-fn upstream_error_message(error: ProxyError) -> String {
-    match error {
-        ProxyError::Proxy(message) => message,
-        other => other.to_string(),
-    }
 }
 
 fn error_response_parts(error_message: &str) -> (u16, Vec<HttpHeader>, Vec<u8>) {
