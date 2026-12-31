@@ -94,7 +94,7 @@ export function WebSocketMessageTable({
         onKeyDown={handleKeyDown}
         onScroll={handleScroll}
       >
-        <div className="flow-table__header" role="row" aria-rowindex={1}>
+        <div className="flow-table__header" role="row" aria-rowindex={1} data-scroll-header>
           <div role="columnheader" className="flow-table__cell flow-table__cell--id">
             Time
           </div>

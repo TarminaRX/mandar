@@ -365,7 +365,7 @@ export function VirtualFlowTable({
         onKeyDown={handleKeyDown}
         onScroll={handleScroll}
       >
-        <div className="flow-table__header" role="row" aria-rowindex={1}>
+        <div className="flow-table__header" role="row" aria-rowindex={1} data-scroll-header>
           {FLOW_COLUMNS.map((column, index) => (
             <div
               key={column.key}

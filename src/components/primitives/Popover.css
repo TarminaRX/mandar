@@ -45,6 +45,7 @@
 @keyframes popover-enter {
   from {
     opacity: 0;
+    filter: blur(4px);
     transform: scale(0.98);
   }
 }

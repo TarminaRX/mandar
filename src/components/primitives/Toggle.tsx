@@ -7,6 +7,7 @@ import {
 } from "react";
 import { GlassLens } from "../glass/GlassLens";
 import { useLiquidGlass } from "../glass/LiquidGlassContext";
+import { useMotionBlur } from "../motion/useMotionBlur";
 import { classNames } from "./classNames";
 import "./Toggle.css";
 
@@ -33,6 +34,8 @@ export function Toggle({
   const liquidGlass = useLiquidGlass();
   const [lensMoving, setLensMoving] = useState(false);
   const previousCheckedRef = useRef(checked);
+  const thumbRef = useRef<HTMLSpanElement | null>(null);
+  useMotionBlur(thumbRef, checked, "thumb");
 
   useLayoutEffect(() => {
     if (previousCheckedRef.current === checked) {
@@ -59,7 +62,7 @@ export function Toggle({
       onClick={() => onCheckedChange(!checked)}
       {...rest}
     >
-      <span className="toggle__thumb" aria-hidden="true" />
+      <span ref={thumbRef} className="toggle__thumb" aria-hidden="true" />
       {lensMoving ? (
         <span className="toggle__lens-carrier" onAnimationEnd={() => setLensMoving(false)}>
           <GlassLens

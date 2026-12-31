@@ -92,6 +92,7 @@ Added 2026-12-30:
 - **History table**: 24px striped rows under a 28px header. The host is in the primary color and the rest is secondary. Selection is solid blue while the table has focus and gray when it does not. Older flows load while scrolling, and the count reads `500+ flows` until the oldest is in. At the top the list is live; anywhere else the rows being read stay put.
 - **Inspector**: keeps its tab and stays on screen while the next flow loads. No loading flash between flows.
 - **Motion**: the window draws at the display's full refresh rate (`src-tauri/src/main_window.rs`), so keep each frame's work under 7ms.
+- **Motion blur** (`src/components/motion/`): pages, tabs, flows, rules, menus, switches and the sidebar blur briefly and settle sharp (`useMotionBlur`). Fast scrolling blurs through one overlay (`ScrollMotionBlur`), and reading speed stays sharp. Mark a header that stays put in a scroller with `data-scroll-header`. Nothing is blurred at rest or while typing, and Reduce Motion turns it all off.
 - **WebSocket flows** open a message list in the same table style, oldest first. It follows new messages while scrolled to the end. `Messages` and `Handshake` share one segmented control.
 - **Rule conditions** read as a sentence: `Host` `does not contain` `value`. Negation lives in the operator.
 - **Rule order**: drag, Option+Up / Option+Down, or right-click.

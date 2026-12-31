@@ -91,7 +91,11 @@ export function HeadersTable({
         <table className="headers-table__table" aria-label={ariaLabel}>
           <thead>
             <tr>
-              <th className="headers-table__column headers-table__column--name" scope="col">
+              <th
+                className="headers-table__column headers-table__column--name"
+                scope="col"
+                data-scroll-header
+              >
                 Name
               </th>
               <th className="headers-table__column headers-table__column--value" scope="col">

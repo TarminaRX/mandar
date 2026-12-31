@@ -8,6 +8,7 @@ import {
 } from "react";
 import { GlassLens } from "../glass/GlassLens";
 import { useLiquidGlass } from "../glass/LiquidGlassContext";
+import { useMotionBlur } from "../motion/useMotionBlur";
 import { classNames } from "./classNames";
 import "./SegmentedControl.css";
 
@@ -43,6 +44,8 @@ export function SegmentedControl<T extends string>({
   className,
 }: SegmentedControlProps<T>): ReactElement {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLSpanElement | null>(null);
+  useMotionBlur(thumbRef, value, "thumb");
   const liquidGlass = useLiquidGlass();
   const [segmentSize, setSegmentSize] = useState<SegmentSize | null>(null);
   const activeIndex = options.findIndex((option) => option.value === value);
@@ -140,7 +143,7 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
     >
       {options.length > 0 && segmentSize === null ? (
-        <span className="segmented-control__thumb" aria-hidden="true" />
+        <span ref={thumbRef} className="segmented-control__thumb" aria-hidden="true" />
       ) : null}
       {options.length > 0 && segmentSize !== null ? (
         <GlassLens

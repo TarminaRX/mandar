@@ -7,6 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { SplitPane } from "../../components/layout/SplitPane";
+import { useMotionBlur } from "../../components/motion/useMotionBlur";
 import { classNames } from "../../components/primitives/classNames";
 import { ContextMenu, type ContextMenuItem } from "../../components/primitives/ContextMenu";
 import { EmptyState } from "../../components/primitives/EmptyState";
@@ -78,6 +79,12 @@ function buildEditorKey(draft: RuleDraft | null, isNew: boolean): string {
 }
 
 export function RulesView({ workspace, onError }: RulesViewProps): ReactElement {
+  const editorKey = buildEditorKey(workspace.selectedDraft, workspace.selectedIsNew);
+  const ruleListRef = useRef<HTMLDivElement | null>(null);
+  const editorAreaRef = useRef<HTMLDivElement | null>(null);
+  useMotionBlur(ruleListRef, workspace.section, "content");
+  useMotionBlur(editorAreaRef, editorKey, "content");
+
   const splitHostRef = useRef<HTMLDivElement | null>(null);
   const [initialRatio, setInitialRatio] = useState<number | null>(null);
   const [draggedRuleId, setDraggedRuleId] = useState<RuleId | null>(null);
@@ -204,7 +211,7 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
         ariaLabel="Rule category"
         className="rules-list__sections"
       />
-      <div className="source-list" role="list" aria-label="Rules">
+      <div ref={ruleListRef} className="source-list" role="list" aria-label="Rules">
         {rules.length === 0 ? (
           <p className="source-list__empty">No Rules</p>
         ) : (
@@ -269,8 +276,6 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
     </div>
   );
 
-  const editorKey = buildEditorKey(workspace.selectedDraft, workspace.selectedIsNew);
-
   return (
     <div className="rules-view">
       <div ref={splitHostRef} className="rules-view__split-host">
@@ -283,7 +288,7 @@ export function RulesView({ workspace, onError }: RulesViewProps): ReactElement 
             primary={listSection}
             secondary={
               <div className="rules-view__right">
-                <div className="rules-view__editor-area">
+                <div ref={editorAreaRef} className="rules-view__editor-area">
                   {workspace.selectedDraft !== null ? (
                     <RuleEditor
                       key={editorKey}

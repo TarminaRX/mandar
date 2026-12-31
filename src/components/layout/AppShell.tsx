@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { WorkspaceView } from "../../domain/types";
+import { useMotionBlur } from "../motion/useMotionBlur";
 import { Button } from "../primitives/Button";
 import { classNames } from "../primitives/classNames";
 import { Icon, type IconName } from "../primitives/Icon";
@@ -54,6 +55,8 @@ export function AppShell({
   children,
 }: AppShellProps): ReactElement {
   const [windowFocused, setWindowFocused] = useState(true);
+  const toolbarActionsRef = useRef<HTMLDivElement | null>(null);
+  useMotionBlur(toolbarActionsRef, activeView, "content");
 
   useEffect(() => {
     function handleFocus(): void {
@@ -154,7 +157,9 @@ export function AppShell({
             </div>
           </div>
           {toolbarActions !== undefined && toolbarActions !== null ? (
-            <div className="app-shell__toolbar-actions">{toolbarActions}</div>
+            <div ref={toolbarActionsRef} className="app-shell__toolbar-actions">
+              {toolbarActions}
+            </div>
           ) : null}
         </header>
 

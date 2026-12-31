@@ -28,11 +28,13 @@
   grid-area: 1 / 1;
   transition:
     opacity var(--motion-control),
+    filter var(--motion-control),
     transform var(--motion-control);
 }
 
 .intercept-toggle-icon.is-on > :first-child,
 .intercept-toggle-icon:not(.is-on) > :last-child {
   opacity: 0;
+  filter: blur(3px);
   transform: scale(0.6);
 }

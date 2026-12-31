@@ -1,6 +1,7 @@
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { PaneHeader } from "../../components/layout/PaneHeader";
 import { SplitPane } from "../../components/layout/SplitPane";
+import { useMotionBlur } from "../../components/motion/useMotionBlur";
 import {
   SegmentedControl,
   type SegmentedControlOption,
@@ -33,6 +34,8 @@ export function WebSocketInspector({
 }: WebSocketInspectorProps): ReactElement {
   const { messages, loaded } = useWebSocketMessages(flow, onError);
   const [activePane, setActivePane] = useState<WebSocketPane>("messages");
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  useMotionBlur(contentRef, activePane, "content");
   const [selectedMessageId, setSelectedMessageId] = useState<WebSocketMessageId | null>(null);
 
   const metadataParts: string[] = [];
@@ -88,7 +91,7 @@ export function WebSocketInspector({
           {flow.error}
         </div>
       ) : null}
-      <div className="websocket-inspector__content">
+      <div ref={contentRef} className="websocket-inspector__content">
         {activePane === "messages" ? conversation : handshake}
       </div>
     </div>

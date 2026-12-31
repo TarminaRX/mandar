@@ -1,9 +1,10 @@
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import {
   buildInspectorMessageFromPending,
   HttpMessageInspector,
   type InspectorMessage,
 } from "../../components/http/HttpMessageInspector";
+import { useMotionBlur } from "../../components/motion/useMotionBlur";
 import { Button } from "../../components/primitives/Button";
 import { classNames } from "../../components/primitives/classNames";
 import { EmptyState } from "../../components/primitives/EmptyState";
@@ -130,6 +131,10 @@ export function InterceptView({
   onInterceptEnabledChange,
 }: InterceptViewProps): ReactElement {
   const activePending = session.activePending;
+  const editorKey =
+    activePending === null ? null : `${activePending.flowId}:${activePending.direction}`;
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  useMotionBlur(editorRef, editorKey, "content");
 
   let inspectorMessage: InspectorMessage | null = null;
   if (activePending !== null) {
@@ -180,10 +185,10 @@ export function InterceptView({
         </div>
       ) : null}
 
-      <div className="intercept-view__editor">
+      <div ref={editorRef} className="intercept-view__editor">
         {activePending !== null && inspectorMessage !== null ? (
           <HttpMessageInspector
-            key={`${activePending.flowId}:${activePending.direction}`}
+            key={editorKey}
             kind={activePending.direction}
             message={inspectorMessage}
             editable

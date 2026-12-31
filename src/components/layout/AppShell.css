@@ -53,6 +53,14 @@
 
 .app-shell__sidebar > * {
   width: var(--sidebar-width);
+  transition:
+    opacity var(--motion-control),
+    filter var(--motion-control);
+}
+
+.app-shell--sidebar-collapsed .app-shell__sidebar > * {
+  opacity: 0;
+  filter: blur(4px);
 }
 
 .app-shell__sidebar-drag {

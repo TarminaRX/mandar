@@ -18,6 +18,7 @@ import type {
   PendingIntercept,
 } from "../../domain/types";
 import { PaneHeader } from "../layout/PaneHeader";
+import { useMotionBlur } from "../motion/useMotionBlur";
 import { Button } from "../primitives/Button";
 import { classNames } from "../primitives/classNames";
 import {
@@ -272,6 +273,10 @@ export function HttpMessageInspector({
       contentRef.current?.querySelector(MESSAGE_SCROLLER_SELECTOR)?.scrollTo(0, 0);
     }
   }, [message.headers, isReadOnly]);
+
+  // Editing changes the headers too, and typing must stay sharp.
+  useMotionBlur(contentRef, isReadOnly ? message.headers : null, "content");
+  useMotionBlur(contentRef, `${activeTab}:${snapshotView}`, "content");
 
   const bodyText = activeMessage.bodyText ?? "";
   const bodyIsBinary = activeMessage.isBinary;

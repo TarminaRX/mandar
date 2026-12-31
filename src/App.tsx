@@ -8,6 +8,8 @@ import {
 } from "react";
 import { LiquidGlassContext } from "./components/glass/LiquidGlassContext";
 import { AppShell } from "./components/layout/AppShell";
+import { ScrollMotionBlur } from "./components/motion/ScrollMotionBlur";
+import { useMotionBlur } from "./components/motion/useMotionBlur";
 import { Button } from "./components/primitives/Button";
 import { Icon } from "./components/primitives/Icon";
 import {
@@ -182,6 +184,9 @@ export function App(): ReactElement {
   const [liquidGlass, setLiquidGlass] = useState<boolean>(() => readStoredLiquidGlass());
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [ruleDraftRequest, setRuleDraftRequest] = useState<RuleDraftRequest | null>(null);
+
+  const viewRef = useRef<HTMLDivElement | null>(null);
+  useMotionBlur(viewRef, activeView, "page");
 
   const interceptEnabledRef = useRef(interceptEnabled);
   interceptEnabledRef.current = interceptEnabled;
@@ -699,9 +704,12 @@ export function App(): ReactElement {
               />
             </div>
           ) : null}
-          <div className="app-view">{renderActiveView()}</div>
+          <div ref={viewRef} className="app-view">
+            {renderActiveView()}
+          </div>
         </div>
       </AppShell>
+      <ScrollMotionBlur />
     </LiquidGlassContext.Provider>
   );
 }
