@@ -3,7 +3,7 @@
   <h1>Mandar</h1>
   <p>Inspect, pause, rewrite, and replay HTTP/HTTPS traffic in a native macOS proxy.</p>
   <p>
-    <a href="https://github.com/TarminaRX/mandar/releases/latest"><img src="https://img.shields.io/github/v/release/TarminaRX/mandar?label=release&style=flat&color=5E81AC&labelColor=2B2624" alt="Latest release" /></a>
+    <a href="https://github.com/TarminaRX/mandar/releases"><img src="https://img.shields.io/github/v/release/TarminaRX/mandar?include_prereleases&label=alpha&style=flat&color=5E81AC&labelColor=2B2624" alt="Latest release" /></a>
     <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-88A0B9?style=flat&logo=apple&logoColor=F4F3F2&labelColor=2B2624" alt="macOS Apple Silicon" />
     <img src="https://img.shields.io/badge/Rust-proxy--core-C59B76?style=flat&logo=rust&logoColor=F4F3F2&labelColor=2B2624" alt="Rust proxy-core" />
     <img src="https://img.shields.io/badge/Tauri-v2-7C9A92?style=flat&logo=tauri&logoColor=F4F3F2&labelColor=2B2624" alt="Tauri v2" />
@@ -12,6 +12,12 @@
 </div>
 
 Mandar is a local MITM proxy built for macOS. It pairs a headless Rust proxy engine with a native-feeling Tauri interface so you can inspect HTTPS and WebSocket traffic, set breakpoints, mutate payloads, and replay requests without hauling around a Java runtime or an Electron shell.
+
+## Status
+
+Mandar is in **alpha** and under heavy development. Expect rough edges, and expect features, settings and saved data to change between builds. [Bug reports](https://github.com/TarminaRX/mandar/issues) are welcome.
+
+Builds are numbered `0.1.1`, then `0.1.1-2`, `0.1.1-3` and so on. The sidebar shows the one you are running.
 
 ## Capabilities
 
@@ -28,7 +34,7 @@ Mandar is a local MITM proxy built for macOS. It pairs a headless Rust proxy eng
 
 Prebuilt releases currently target **macOS on Apple Silicon (`arm64`)**.
 
-1. Download the latest `.dmg` (or zipped `Mandar.app`) from [GitHub Releases](https://github.com/TarminaRX/mandar/releases/latest).
+1. Download the latest `.dmg` (or zipped `Mandar.app`) from [GitHub Releases](https://github.com/TarminaRX/mandar/releases).
 2. Drag `Mandar.app` into `/Applications`.
 3. Because release builds are not yet notarized with an Apple Developer certificate, clear macOS quarantine on first install if Gatekeeper blocks launch:
 

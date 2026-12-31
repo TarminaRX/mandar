@@ -88,7 +88,7 @@ Added 2026-12-30:
 - **Form rows** (`FormSection`, `FormGroup`, `FormRow`): label left, control right, 36px rows, no hairlines, border or shadow. Used for Settings, the rule editor, filters and test results. The group's own buttons sit below it, right-aligned. This is the only rounded container allowed in content.
 - **Source list** (`SourceList.css`): 44px rows with a semibold name and a secondary detail line.
 - **Sidebar toggle**: a bare secondary icon with no background. It sits at the sidebar's trailing edge when open and beside the traffic lights when closed.
-- **Sidebar**: proxy name, address and switch on top, then Intercept, History, Repeater, Rules, a gap, and Settings.
+- **Sidebar**: proxy name, address and switch on top, then Intercept, History, Repeater, Rules, a gap, and Settings. The release channel and version sit at the bottom in tertiary caption text.
 - **History table**: 24px striped rows under a 28px header. The host is in the primary color and the rest is secondary. Selection is solid blue while the table has focus and gray when it does not. Older flows load while scrolling, and the count reads `500+ flows` until the oldest is in. At the top the list is live; anywhere else the rows being read stay put.
 - **Inspector**: keeps its tab and stays on screen while the next flow loads. No loading flash between flows.
 - **Motion**: the window draws at the display's full refresh rate (`src-tauri/src/main_window.rs`), so keep each frame's work under 7ms.

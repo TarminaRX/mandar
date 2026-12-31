@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { RELEASE_LABEL } from "../../domain/release";
 import type { WorkspaceView } from "../../domain/types";
 import { useMotionBlur } from "../motion/useMotionBlur";
 import { Button } from "../primitives/Button";
@@ -146,6 +147,10 @@ export function AppShell({
             );
           })}
         </nav>
+
+        <span className="app-shell__release tabular-nums" title="Release channel">
+          {RELEASE_LABEL}
+        </span>
       </aside>
 
       <div className="app-shell__main">
