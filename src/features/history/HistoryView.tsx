@@ -1,14 +1,9 @@
 import {
   useEffect,
-  useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
 } from "react";
-import {
-  buildInspectorMessageFromSnapshot,
-  HttpMessageInspector,
-  type InspectorMessage,
-} from "../../components/http/HttpMessageInspector";
 import { SplitPane } from "../../components/layout/SplitPane";
 import {
   ContextMenu,
@@ -17,24 +12,21 @@ import {
 import { EmptyState } from "../../components/primitives/EmptyState";
 import { Icon } from "../../components/primitives/Icon";
 import { formatCurlCommand, formatFlowUrl } from "../../domain/httpFormat";
-import type {
-  Direction,
-  FlowDetail,
-  FlowId,
-  FlowMessageSnapshot,
-  FlowSummary,
-} from "../../domain/types";
+import { assertNever, type FlowId, type FlowSummary } from "../../domain/types";
 import { hasWebSocketMessages, isWebSocketFlow } from "../../domain/webSocketMessages";
 import {
   deleteFlow,
   getFlowDetail,
 } from "../../ipc/flows";
+import { FlowInspector } from "./FlowInspector";
+import type { FlowHistoryStore } from "./flowHistoryStore";
+import { findFlow, findFlowIndex } from "./flowList";
+import { useFlowDetail } from "./useFlowDetail";
 import type { RuleKind } from "../rules/ruleDrafts";
 import {
   VirtualFlowTable,
   type VirtualFlowTableContextMenuPosition,
 } from "./VirtualFlowTable";
-import { WebSocketInspector } from "./WebSocketInspector";
 import "./HistoryView.css";
 
 interface ContextMenuState {
@@ -44,9 +36,8 @@ interface ContextMenuState {
 }
 
 export interface HistoryViewProps {
-  readonly flows: readonly FlowSummary[];
+  readonly flowHistory: FlowHistoryStore;
   readonly hasActiveFilters: boolean;
-  readonly onFlowDeleted: (flowId: FlowId) => void;
   readonly onCreateRuleFromFlow: (kind: RuleKind, flow: FlowSummary) => void;
   readonly onError: (message: string) => void;
 }
@@ -93,82 +84,23 @@ const WEBSOCKET_CONTEXT_MENU_ITEMS = FLOW_CONTEXT_MENU_ITEMS.filter(
   (item) => !RULE_MENU_ITEM_IDS.has(item.id),
 );
 
-function buildMessagePair(
-  kind: Direction,
-  summary: FlowSummary,
-  originalSnapshot: FlowMessageSnapshot,
-  modifiedSnapshot: FlowMessageSnapshot | null,
-): { readonly original: InspectorMessage; readonly modified: InspectorMessage | null } {
-  const original = buildInspectorMessageFromSnapshot(kind, summary, originalSnapshot);
-  const modified =
-    modifiedSnapshot === null
-      ? null
-      : buildInspectorMessageFromSnapshot(kind, summary, modifiedSnapshot);
-  return { original, modified };
-}
-
 export function HistoryView({
-  flows,
+  flowHistory,
   hasActiveFilters,
-  onFlowDeleted,
   onCreateRuleFromFlow,
   onError,
 }: HistoryViewProps): ReactElement {
+  const { flows } = useSyncExternalStore(flowHistory.subscribe, flowHistory.getHistory);
   const [selectedFlowId, setSelectedFlowId] = useState<FlowId | null>(null);
-  const [detail, setDetail] = useState<FlowDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
-  const detailRequestCounterRef = useRef(0);
-
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
-
-  useEffect(() => {
-    if (selectedFlowId === null) {
-      detailRequestCounterRef.current += 1;
-      setDetail(null);
-      setDetailLoading(false);
-      setDetailError(null);
-      return;
-    }
-
-    detailRequestCounterRef.current += 1;
-    const requestId = detailRequestCounterRef.current;
-    let active = true;
-
-    setDetail(null);
-    setDetailLoading(true);
-    setDetailError(null);
-
-    void getFlowDetail(selectedFlowId).then((result) => {
-      if (!active || requestId !== detailRequestCounterRef.current) {
-        return;
-      }
-
-      setDetailLoading(false);
-
-      if (!result.ok) {
-        setDetailError(result.error.message);
-        onErrorRef.current(result.error.message);
-        return;
-      }
-
-      setDetail(result.value);
-    });
-
-    return () => {
-      active = false;
-      detailRequestCounterRef.current += 1;
-    };
-  }, [selectedFlowId]);
+  const detailState = useFlowDetail(selectedFlowId, onError);
 
   useEffect(() => {
     if (selectedFlowId === null) {
       return;
     }
-    if (!flows.some((flow) => flow.id === selectedFlowId)) {
+    if (findFlowIndex(flows, selectedFlowId) === -1) {
       setSelectedFlowId(null);
     }
   }, [flows, selectedFlowId]);
@@ -202,7 +134,7 @@ export function HistoryView({
       onError(result.error.message);
       return;
     }
-    onFlowDeleted(flow.id);
+    flowHistory.removeFlow(flow.id);
   }
 
   function handleOpenContextMenu(
@@ -218,7 +150,7 @@ export function HistoryView({
       return;
     }
 
-    const flow = flows.find((candidate) => candidate.id === flowId);
+    const flow = findFlow(flows, flowId);
     if (flow === undefined) {
       return;
     }
@@ -244,94 +176,36 @@ export function HistoryView({
     }
   }
 
-  const contextMenuFlow = flows.find((flow) => flow.id === contextMenu?.flowId);
+  const contextMenuFlow =
+    contextMenu === null ? undefined : findFlow(flows, contextMenu.flowId);
   const contextMenuItems =
     contextMenuFlow !== undefined && isWebSocketFlow(contextMenuFlow)
       ? WEBSOCKET_CONTEXT_MENU_ITEMS
       : FLOW_CONTEXT_MENU_ITEMS;
 
-  let inspectorSection: ReactElement | null = null;
-  if (detail !== null) {
-    // A WebSocket's own size and time cover its messages, not this handshake.
-    const isHandshake = isWebSocketFlow(detail.summary);
-    const requestPair = buildMessagePair(
-      "request",
-      detail.summary,
-      detail.requestOriginal,
-      detail.requestModified,
-    );
+  const latestSummary =
+    detailState.kind === "ready" && hasWebSocketMessages(detailState.detail.summary)
+      ? (findFlow(flows, detailState.detail.summary.id) ?? null)
+      : null;
 
-    const responseOriginalSnapshot = detail.responseOriginal;
-    const responsePair =
-      responseOriginalSnapshot === null
-        ? null
-        : buildMessagePair(
-            "response",
-            detail.summary,
-            responseOriginalSnapshot,
-            detail.responseModified,
-          );
-
-    const responseContent =
-      responsePair === null ? (
-        <EmptyState
-          title="No Response"
-          subtitle={
-            detail.summary.dropped
-              ? "The flow was dropped"
-              : detail.summary.error !== null
-                ? detail.summary.error
-                : "No response was captured"
-          }
-        />
-      ) : (
-        <HttpMessageInspector
-          key={`response:${detail.summary.id}`}
-          kind="response"
-          message={responsePair.modified ?? responsePair.original}
-          originalMessage={responsePair.modified !== null ? responsePair.original : null}
-          modifiedMessage={responsePair.modified}
-          mimeType={detail.summary.mimeType}
-          byteSize={
-            isHandshake ? responsePair.original.sizeBytes : detail.summary.responseBytes
-          }
-          durationMs={isHandshake ? detail.summary.ttfbMs : detail.summary.totalMs}
-        />
-      );
-
-    inspectorSection = (
-      <SplitPane
-        direction="horizontal"
-        initialRatio={0.5}
-        primaryMinPx={140}
-        secondaryMinPx={140}
-        primary={
-          <HttpMessageInspector
-            key={`request:${detail.summary.id}`}
-            kind="request"
-            message={requestPair.modified ?? requestPair.original}
-            originalMessage={requestPair.modified !== null ? requestPair.original : null}
-            modifiedMessage={requestPair.modified}
-            byteSize={
-              isHandshake ? requestPair.original.sizeBytes : detail.summary.requestBytes
-            }
+  function renderInspectorPane(): ReactElement {
+    switch (detailState.kind) {
+      case "empty":
+        return <div className="history-view__placeholder">No Selection</div>;
+      case "loading":
+        return <div className="history-view__placeholder">Loading</div>;
+      case "failed":
+        return <EmptyState title="Couldn’t Load Flow" subtitle={detailState.errorMessage} />;
+      case "ready":
+        return (
+          <FlowInspector
+            detail={detailState.detail}
+            latestSummary={latestSummary}
+            onError={onError}
           />
-        }
-        secondary={responseContent}
-      />
-    );
-
-    if (hasWebSocketMessages(detail.summary)) {
-      const flowId = detail.summary.id;
-      const latestSummary = flows.find((flow) => flow.id === flowId) ?? detail.summary;
-      inspectorSection = (
-        <WebSocketInspector
-          key={`websocket:${flowId}`}
-          flow={latestSummary}
-          handshake={inspectorSection}
-          onError={onError}
-        />
-      );
+        );
+      default:
+        return assertNever(detailState);
     }
   }
 
@@ -357,25 +231,13 @@ export function HistoryView({
             primary={
               <VirtualFlowTable
                 flows={flows}
+                onReachOldestFlows={flowHistory.loadOlderFlows}
                 selectedFlowId={selectedFlowId}
                 onSelectFlow={setSelectedFlowId}
                 onOpenContextMenu={handleOpenContextMenu}
               />
             }
-            secondary={
-              detailLoading && detail === null ? (
-                <div className="history-view__placeholder">Loading</div>
-              ) : detailError !== null && detail === null ? (
-                <EmptyState
-                  title="Couldn’t Load Flow"
-                  subtitle={detailError}
-                />
-              ) : inspectorSection !== null ? (
-                inspectorSection
-              ) : (
-                <div className="history-view__placeholder">No Selection</div>
-              )
-            }
+            secondary={renderInspectorPane()}
           />
         )}
       </div>

@@ -349,17 +349,20 @@ impl Storage {
             conditions.push("(flows.auto_modified != 0 OR flows.manual_modified != 0)".to_owned());
         }
 
+        if let Some(before_id) = query.before_id {
+            conditions.push("flows.id < ?".to_owned());
+            parameters.push(Box::new(flow_id_to_sql(before_id)?));
+        }
+
         let mut sql = format!("SELECT {FLOW_SUMMARY_COLUMNS} FROM flows");
         if !conditions.is_empty() {
             sql.push_str(" WHERE ");
             sql.push_str(&conditions.join(" AND "));
         }
-        sql.push_str(" ORDER BY flows.id DESC LIMIT ? OFFSET ?");
+        sql.push_str(" ORDER BY flows.id DESC LIMIT ?");
 
         let limit = sql_from_usize(query.limit, "limit")?;
-        let offset = sql_from_usize(query.offset, "offset")?;
         parameters.push(Box::new(limit));
-        parameters.push(Box::new(offset));
 
         let connection = self.lock_connection()?;
         let mut statement = connection.prepare(&sql)?;
@@ -2121,7 +2124,6 @@ mod tests {
         let first_page = storage
             .query_flows(&FlowQuery {
                 limit: 2,
-                offset: 0,
                 ..FlowQuery::default()
             })
             .expect("first page");
@@ -2135,7 +2137,7 @@ mod tests {
         let second_page = storage
             .query_flows(&FlowQuery {
                 limit: 2,
-                offset: 2,
+                before_id: Some(FlowId(3)),
                 ..FlowQuery::default()
             })
             .expect("second page");
@@ -2145,6 +2147,20 @@ mod tests {
                 .map(|summary| summary.id.0)
                 .collect::<Vec<_>>(),
             vec![2, 1]
+        );
+        let older_from_host = storage
+            .query_flows(&FlowQuery {
+                host: Some("example".to_owned()),
+                before_id: Some(FlowId(4)),
+                ..FlowQuery::default()
+            })
+            .expect("older flows from host");
+        assert_eq!(
+            older_from_host
+                .iter()
+                .map(|summary| summary.id.0)
+                .collect::<Vec<_>>(),
+            vec![3, 1]
         );
 
         let by_host = storage

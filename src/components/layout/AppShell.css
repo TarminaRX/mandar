@@ -231,6 +231,10 @@
   white-space: nowrap;
 }
 
+.app-shell__subtitle:empty {
+  display: none;
+}
+
 .app-shell__toolbar-actions {
   display: flex;
   flex: 1 1 0;

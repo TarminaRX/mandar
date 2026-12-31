@@ -4,6 +4,12 @@
   initial-value: 0;
 }
 
+@property --flow-table-scroll-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @property --toggle-progress {
   syntax: "<number>";
   inherits: true;
@@ -81,7 +87,7 @@
 }
 
 :root[data-glass="on"] .flow-table__body {
-  clip-path: inset(var(--flow-table-scroll-top, 0) 0 0 0);
+  clip-path: inset(var(--flow-table-scroll-top) 0 0 0);
 }
 
 :root[data-glass="on"] .headers-table__column {

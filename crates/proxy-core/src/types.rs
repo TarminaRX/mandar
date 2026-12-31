@@ -615,7 +615,7 @@ pub struct FlowQuery {
     pub search: Option<String>,
     pub modified_only: bool,
     pub limit: usize,
-    pub offset: usize,
+    pub before_id: Option<FlowId>,
 }
 
 impl Default for FlowQuery {
@@ -627,7 +627,7 @@ impl Default for FlowQuery {
             search: None,
             modified_only: false,
             limit: 200,
-            offset: 0,
+            before_id: None,
         }
     }
 }

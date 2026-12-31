@@ -10,13 +10,12 @@ import { LiquidGlassContext } from "./components/glass/LiquidGlassContext";
 import { AppShell } from "./components/layout/AppShell";
 import { Button } from "./components/primitives/Button";
 import { Icon } from "./components/primitives/Icon";
-import { classifyStatus } from "./domain/httpFormat";
 import {
   assertNever,
   type CaInfo,
   type FlowBatchEvent,
   type FlowId,
-  type FlowQuery,
+  type FlowFilter,
   type FlowSummary,
   type IpcError,
   type InterceptEvent,
@@ -32,6 +31,11 @@ import {
 } from "./features/intercept/InterceptView";
 import { InterceptTitleSwitch } from "./features/intercept/InterceptTitleSwitch";
 import { useInterceptSession } from "./features/intercept/useInterceptSession";
+import { FlowCount } from "./features/history/FlowCount";
+import {
+  createFlowHistoryStore,
+  EMPTY_FLOW_FILTER,
+} from "./features/history/flowHistoryStore";
 import { HistoryToolbarActions } from "./features/history/HistoryToolbarActions";
 import { HistoryView } from "./features/history/HistoryView";
 import { RulesToolbarActions } from "./features/rules/RulesToolbarActions";
@@ -47,7 +51,6 @@ import { SettingsView } from "./features/settings/SettingsView";
 import { isTauriRuntime } from "./ipc/client";
 import {
   subscribeFlows,
-  queryFlows,
   type FlowSubscription,
 } from "./ipc/flows";
 import {
@@ -85,16 +88,7 @@ const DEFAULT_PROXY_CONFIG: ProxyConfig = {
   impersonation: { enabled: false, browser: { kind: "matchClient" } },
 };
 
-const DEFAULT_FLOW_QUERY: FlowQuery = {
-  host: null,
-  method: null,
-  statusClass: null,
-  search: null,
-  modifiedOnly: false,
-  limit: 500,
-  offset: 0,
-};
-
+const FILTER_DEBOUNCE_MS = 140;
 const THEME_STORAGE_KEY = "mandar.theme";
 const LIQUID_GLASS_STORAGE_KEY = "mandar.liquidGlass";
 const RUNTIME_UNAVAILABLE_MESSAGE =
@@ -153,93 +147,13 @@ function isEditableShortcutTarget(target: EventTarget | null): boolean {
   return target.closest('[contenteditable="true"]') !== null;
 }
 
-function hasActiveFlowFilters(query: FlowQuery): boolean {
+function hasActiveFlowFilters(filter: FlowFilter): boolean {
   return (
-    query.method !== null ||
-    query.statusClass !== null ||
-    query.modifiedOnly ||
-    (query.search !== null && query.search.trim().length > 0)
+    filter.method !== null ||
+    filter.statusClass !== null ||
+    filter.modifiedOnly ||
+    (filter.search !== null && filter.search.trim().length > 0)
   );
-}
-
-function formatFlowCount(flowCount: number): string {
-  return flowCount === 1 ? "1 flow" : `${flowCount} flows`;
-}
-
-function flowMatchesQuery(flow: FlowSummary, query: FlowQuery): boolean {
-  if (query.method !== null && flow.method.toUpperCase() !== query.method.toUpperCase()) {
-    return false;
-  }
-
-  if (query.statusClass !== null && classifyStatus(flow.status) !== query.statusClass) {
-    return false;
-  }
-
-  if (query.modifiedOnly && !flow.autoModified && !flow.manualModified) {
-    return false;
-  }
-
-  if (query.host !== null && query.host.trim().length > 0) {
-    const hostNeedle = query.host.trim().toLowerCase();
-    if (!flow.host.toLowerCase().includes(hostNeedle)) {
-      return false;
-    }
-  }
-
-  if (query.search !== null && query.search.trim().length > 0) {
-    const needle = query.search.trim().toLowerCase();
-    const searchableText = [
-      flow.method,
-      flow.host,
-      flow.path,
-      flow.query ?? "",
-      flow.mimeType ?? "",
-      flow.status === null ? "" : String(flow.status),
-      flow.error ?? "",
-    ]
-      .join(" ")
-      .toLowerCase();
-
-    if (!searchableText.includes(needle)) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-function collectFlowsForQuery(
-  flows: readonly FlowSummary[],
-  query: FlowQuery,
-): FlowSummary[] {
-  const limit = Math.max(1, query.limit);
-  return flows
-    .filter((flow) => flowMatchesQuery(flow, query))
-    .sort((first, second) => second.id - first.id)
-    .slice(0, limit);
-}
-
-function mergeFlowBatch(
-  existingFlows: readonly FlowSummary[],
-  incomingFlows: readonly FlowSummary[],
-  query: FlowQuery,
-): FlowSummary[] {
-  const flowsById = new Map<FlowId, FlowSummary>();
-  for (const flow of existingFlows) {
-    flowsById.set(flow.id, flow);
-  }
-
-  for (const flow of incomingFlows) {
-    // A search also matches bodies and messages, which a summary does not carry.
-    if (flowsById.has(flow.id) || flowMatchesQuery(flow, query)) {
-      flowsById.set(flow.id, flow);
-    }
-  }
-
-  const limit = Math.max(1, query.limit);
-  return Array.from(flowsById.values())
-    .sort((first, second) => second.id - first.id)
-    .slice(0, limit);
 }
 
 function upsertPendingIntercept(
@@ -262,9 +176,7 @@ export function App(): ReactElement {
   const [proxyConfig, setProxyConfig] = useState<ProxyConfig>(DEFAULT_PROXY_CONFIG);
   const [caInfo, setCaInfo] = useState<CaInfo | null>(null);
   const [interceptEnabled, setInterceptEnabled] = useState(false);
-  const [flows, setFlows] = useState<readonly FlowSummary[]>([]);
-  const [historyQuery, setHistoryQuery] = useState<FlowQuery>(DEFAULT_FLOW_QUERY);
-  const [flowsRefreshToken, setFlowsRefreshToken] = useState(0);
+  const [historyFilter, setHistoryFilter] = useState<FlowFilter>(EMPTY_FLOW_FILTER);
   const [searchFocusSignal, setSearchFocusSignal] = useState(0);
   const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme());
   const [liquidGlass, setLiquidGlass] = useState<boolean>(() => readStoredLiquidGlass());
@@ -274,10 +186,6 @@ export function App(): ReactElement {
   const interceptEnabledRef = useRef(interceptEnabled);
   interceptEnabledRef.current = interceptEnabled;
 
-  const historyQueryRef = useRef(historyQuery);
-  historyQueryRef.current = historyQuery;
-
-  const queryRequestCounterRef = useRef(0);
   const proxyStatusRequestCounterRef = useRef(0);
   const draftTokenRef = useRef(0);
   const flowSubscriptionRef = useRef<FlowSubscription | null>(null);
@@ -290,6 +198,8 @@ export function App(): ReactElement {
   const reportIpcError = useCallback((error: IpcError): void => {
     setStatusNotice(error.message);
   }, []);
+
+  const [flowHistory] = useState(() => createFlowHistoryStore(reportIpcError));
 
   const handleInterceptResolved = useCallback((flowId: FlowId): void => {
     setPendingIntercepts((previous) =>
@@ -427,18 +337,6 @@ export function App(): ReactElement {
     setSearchFocusSignal(0);
   }, []);
 
-  const handleFlowsCleared = useCallback((): void => {
-    setFlows([]);
-  }, []);
-
-  const handleFlowDeleted = useCallback((flowId: FlowId): void => {
-    setFlows((previous) => previous.filter((flow) => flow.id !== flowId));
-  }, []);
-
-  const refreshFlows = useCallback((): void => {
-    setFlowsRefreshToken((token) => token + 1);
-  }, []);
-
   const handleCreateRuleFromFlow = useCallback((kind: RuleKind, flow: FlowSummary): void => {
     draftTokenRef.current += 1;
     const draft =
@@ -542,29 +440,15 @@ export function App(): ReactElement {
       return;
     }
 
-    queryRequestCounterRef.current += 1;
-    const requestId = queryRequestCounterRef.current;
-
+    flowHistory.setFilter(historyFilter);
     const timer = window.setTimeout(() => {
-      void queryFlows(historyQuery).then((result) => {
-        if (requestId !== queryRequestCounterRef.current) {
-          return;
-        }
-
-        if (!result.ok) {
-          reportIpcError(result.error);
-          return;
-        }
-
-        setFlows(result.value);
-      });
-    }, 140);
+      void flowHistory.reload();
+    }, FILTER_DEBOUNCE_MS);
 
     return () => {
       window.clearTimeout(timer);
-      queryRequestCounterRef.current += 1;
     };
-  }, [flowsRefreshToken, historyQuery, reportIpcError]);
+  }, [flowHistory, historyFilter]);
 
   useEffect(() => {
     if (!isTauriRuntime()) {
@@ -617,13 +501,7 @@ export function App(): ReactElement {
         return;
       }
 
-      const currentQuery = historyQueryRef.current;
-      if (event.cleared) {
-        setFlows(collectFlowsForQuery(event.flows, currentQuery));
-        return;
-      }
-
-      setFlows((previous) => mergeFlowBatch(previous, event.flows, currentQuery));
+      flowHistory.applyBatch(event);
     }).then((result) => {
       if (cancelled) {
         return;
@@ -639,7 +517,7 @@ export function App(): ReactElement {
       cancelled = true;
       flowSubscriptionRef.current = null;
     };
-  }, [reportIpcError]);
+  }, [flowHistory, reportIpcError]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
@@ -734,11 +612,9 @@ export function App(): ReactElement {
   } else if (activeView === "history") {
     toolbarActions = (
       <HistoryToolbarActions
-        flowCount={flows.length}
-        query={historyQuery}
-        onQueryChange={setHistoryQuery}
-        onRefreshFlows={refreshFlows}
-        onFlowsCleared={handleFlowsCleared}
+        flowHistory={flowHistory}
+        filter={historyFilter}
+        onFilterChange={setHistoryFilter}
         onError={reportError}
         searchFocusSignal={searchFocusSignal}
         onSearchFocusHandled={handleSearchFocusHandled}
@@ -763,9 +639,8 @@ export function App(): ReactElement {
       case "history":
         return (
           <HistoryView
-            flows={flows}
-            hasActiveFilters={hasActiveFlowFilters(historyQuery)}
-            onFlowDeleted={handleFlowDeleted}
+            flowHistory={flowHistory}
+            hasActiveFilters={hasActiveFlowFilters(historyFilter)}
             onCreateRuleFromFlow={handleCreateRuleFromFlow}
             onError={reportError}
           />
@@ -797,7 +672,7 @@ export function App(): ReactElement {
         activeView={activeView}
         onSelectView={setActiveView}
         viewTitle={VIEW_TITLES[activeView]}
-        viewSubtitle={activeView === "history" && flows.length > 0 ? formatFlowCount(flows.length) : null}
+        viewSubtitle={activeView === "history" ? <FlowCount flowHistory={flowHistory} /> : null}
         titleControl={titleControl}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((previous) => !previous)}

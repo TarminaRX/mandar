@@ -106,6 +106,8 @@ export interface HttpMessageInspectorProps {
   readonly className?: string;
 }
 
+const MESSAGE_SCROLLER_SELECTOR = ".cm-scroller, .headers-table__scroll, .http-diff";
+
 const TAB_OPTIONS: readonly SegmentedControlOption<InspectorTab>[] = [
   { value: "raw", label: "Raw" },
   { value: "headers", label: "Headers" },
@@ -262,6 +264,15 @@ export function HttpMessageInspector({
     setRawError(null);
   }, [expectedRawText]);
 
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const isReadOnly = !editable;
+  // Runs after the editor's own effect, which has put the new message in by then.
+  useEffect(() => {
+    if (isReadOnly) {
+      contentRef.current?.querySelector(MESSAGE_SCROLLER_SELECTOR)?.scrollTo(0, 0);
+    }
+  }, [message.headers, isReadOnly]);
+
   const bodyText = activeMessage.bodyText ?? "";
   const bodyIsBinary = activeMessage.isBinary;
   const canEditHeaders = editable && onHeadersChange !== undefined;
@@ -416,7 +427,7 @@ export function HttpMessageInspector({
         </div>
       ) : null}
 
-      <div className="http-inspector__content">
+      <div ref={contentRef} className="http-inspector__content">
         {activeTab === "raw" ? (
           <CodeEditor
             value={canEditRaw ? rawDraft : expectedRawText}

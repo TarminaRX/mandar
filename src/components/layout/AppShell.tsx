@@ -10,7 +10,7 @@ export interface AppShellProps {
   readonly activeView: WorkspaceView;
   readonly onSelectView: (view: WorkspaceView) => void;
   readonly viewTitle: string;
-  readonly viewSubtitle: string | null;
+  readonly viewSubtitle: ReactNode;
   readonly titleControl?: ReactNode;
   readonly sidebarCollapsed: boolean;
   readonly onToggleSidebar: () => void;
@@ -150,9 +150,7 @@ export function AppShell({
           <div className="app-shell__toolbar-left">
             <div className="app-shell__heading">
               <h1 className="app-shell__title">{titleControl ?? viewTitle}</h1>
-              {viewSubtitle !== null ? (
-                <span className="app-shell__subtitle tabular-nums">{viewSubtitle}</span>
-              ) : null}
+              <span className="app-shell__subtitle tabular-nums">{viewSubtitle}</span>
             </div>
           </div>
           {toolbarActions !== undefined && toolbarActions !== null ? (

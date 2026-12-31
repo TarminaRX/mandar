@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+  type RefObject,
+} from "react";
 import { FormRow } from "../../components/layout/FormGroup";
 import { Button } from "../../components/primitives/Button";
 import type { ContextMenuItem } from "../../components/primitives/ContextMenu";
@@ -12,8 +19,9 @@ import {
 } from "../../components/primitives/SelectMenu";
 import { TextField } from "../../components/primitives/TextField";
 import { Toggle } from "../../components/primitives/Toggle";
-import type { FlowQuery, StatusClass } from "../../domain/types";
+import type { FlowFilter, StatusClass } from "../../domain/types";
 import { clearHistory, exportSession, importSession } from "../../ipc/flows";
+import type { FlowHistoryStore } from "./flowHistoryStore";
 import "./HistoryToolbarActions.css";
 
 type MethodFilter = "all" | "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS" | "HEAD";
@@ -146,26 +154,26 @@ function SessionPathPopover({
 }
 
 export interface HistoryToolbarActionsProps {
-  readonly flowCount: number;
-  readonly query: FlowQuery;
-  readonly onQueryChange: (query: FlowQuery) => void;
-  readonly onRefreshFlows: () => void;
-  readonly onFlowsCleared: () => void;
+  readonly flowHistory: FlowHistoryStore;
+  readonly filter: FlowFilter;
+  readonly onFilterChange: (filter: FlowFilter) => void;
   readonly onError: (message: string) => void;
   readonly searchFocusSignal: number;
   readonly onSearchFocusHandled: () => void;
 }
 
 export function HistoryToolbarActions({
-  flowCount,
-  query,
-  onQueryChange,
-  onRefreshFlows,
-  onFlowsCleared,
+  flowHistory,
+  filter,
+  onFilterChange,
   onError,
   searchFocusSignal,
   onSearchFocusHandled,
 }: HistoryToolbarActionsProps): ReactElement {
+  const hasFlows = useSyncExternalStore(
+    flowHistory.subscribe,
+    () => flowHistory.getHistory().flows.length > 0,
+  );
   const [filterOpen, setFilterOpen] = useState(false);
   const [sessionMode, setSessionMode] = useState<SessionPopoverMode | null>(null);
   const [sessionPath, setSessionPath] = useState("");
@@ -189,24 +197,20 @@ export function HistoryToolbarActions({
     onSearchFocusHandled();
   }, [searchFocusSignal, onSearchFocusHandled]);
 
-  function updateQuery(patch: Partial<FlowQuery>): void {
-    onQueryChange({
-      ...query,
-      ...patch,
-      offset: 0,
-    });
+  function updateFilter(patch: Partial<FlowFilter>): void {
+    onFilterChange({ ...filter, ...patch });
   }
 
   function handleMethodChange(value: MethodFilter): void {
-    updateQuery({ method: value === "all" ? null : value });
+    updateFilter({ method: value === "all" ? null : value });
   }
 
   function handleStatusChange(value: StatusFilter): void {
-    updateQuery({ statusClass: value === "all" ? null : value });
+    updateFilter({ statusClass: value === "all" ? null : value });
   }
 
   function handleSearchChange(value: string): void {
-    updateQuery({ search: value.length === 0 ? null : value });
+    updateFilter({ search: value.length === 0 ? null : value });
   }
 
   function openSessionPopover(mode: SessionPopoverMode): void {
@@ -243,7 +247,7 @@ export function HistoryToolbarActions({
 
     setSessionMode(null);
     if (mode === "import") {
-      onRefreshFlows();
+      void flowHistory.reload();
     }
   }
 
@@ -253,7 +257,7 @@ export function HistoryToolbarActions({
       onError(result.error.message);
       return;
     }
-    onFlowsCleared();
+    flowHistory.clear();
   }
 
   function handleMoreAction(actionId: string): void {
@@ -273,7 +277,7 @@ export function HistoryToolbarActions({
   }
 
   const filtersActive =
-    query.method !== null || query.statusClass !== null || query.modifiedOnly;
+    filter.method !== null || filter.statusClass !== null || filter.modifiedOnly;
 
   const moreItems: readonly ContextMenuItem[] = [
     { kind: "item", id: "import", label: "Import Session…" },
@@ -284,7 +288,7 @@ export function HistoryToolbarActions({
       id: "clear",
       label: "Clear History",
       tone: "destructive",
-      disabled: flowCount === 0,
+      disabled: !hasFlows,
     },
   ];
 
@@ -314,7 +318,7 @@ export function HistoryToolbarActions({
         data-tauri-drag-region="false"
       >
         <SearchField
-          value={query.search ?? ""}
+          value={filter.search ?? ""}
           onValueChange={handleSearchChange}
           aria-label="Search traffic"
         />
@@ -332,7 +336,7 @@ export function HistoryToolbarActions({
         <FormRow label="Method">
           <SelectMenu
             options={METHOD_OPTIONS}
-            value={normalizeMethodFilter(query.method)}
+            value={normalizeMethodFilter(filter.method)}
             onChange={handleMethodChange}
             variant="plain"
             ariaLabel="Filter by method"
@@ -341,7 +345,7 @@ export function HistoryToolbarActions({
         <FormRow label="Status">
           <SelectMenu
             options={STATUS_OPTIONS}
-            value={query.statusClass ?? "all"}
+            value={filter.statusClass ?? "all"}
             onChange={handleStatusChange}
             variant="plain"
             ariaLabel="Filter by status"
@@ -349,8 +353,8 @@ export function HistoryToolbarActions({
         </FormRow>
         <FormRow label="Modified only">
           <Toggle
-            checked={query.modifiedOnly}
-            onCheckedChange={(modifiedOnly) => updateQuery({ modifiedOnly })}
+            checked={filter.modifiedOnly}
+            onCheckedChange={(modifiedOnly) => updateFilter({ modifiedOnly })}
             label="Modified only"
           />
         </FormRow>

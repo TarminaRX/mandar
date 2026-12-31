@@ -1,5 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -17,8 +18,10 @@ import {
 } from "../../domain/httpFormat";
 import type { FlowId, FlowSummary } from "../../domain/types";
 import { isWebSocketFlow } from "../../domain/webSocketMessages";
+import { useLiquidGlass } from "../../components/glass/LiquidGlassContext";
 import { classNames } from "../../components/primitives/classNames";
 import { Icon } from "../../components/primitives/Icon";
+import { findFlowIndex } from "./flowList";
 import { resolveRowNavigation } from "./rowNavigation";
 import "./VirtualFlowTable.css";
 
@@ -30,6 +33,7 @@ export interface VirtualFlowTableContextMenuPosition {
 export interface VirtualFlowTableProps {
   readonly flows: readonly FlowSummary[];
   readonly selectedFlowId: FlowId | null;
+  readonly onReachOldestFlows: () => void;
   readonly onSelectFlow: (flowId: FlowId) => void;
   readonly onOpenContextMenu: (
     flow: FlowSummary,
@@ -77,6 +81,9 @@ const FLOW_COLUMNS: readonly FlowColumn[] = [
 const ROW_HEIGHT = 24;
 const HEADER_HEIGHT = 28;
 const OVERSCAN = 12;
+// Keeps the selected row clear of the faded bottom edge.
+const BOTTOM_PADDING = 20;
+const LOAD_OLDER_WITHIN_ROWS = 250;
 const MAX_COLUMN_WIDTH = 1200;
 const COLUMN_RESIZE_KEYBOARD_STEP = 8;
 const COLUMN_RESIZE_KEYBOARD_LARGE_STEP = 32;
@@ -136,10 +143,14 @@ function buildDisplayPath(flow: FlowSummary): string {
 export function VirtualFlowTable({
   flows,
   selectedFlowId,
+  onReachOldestFlows,
   onSelectFlow,
   onOpenContextMenu,
 }: VirtualFlowTableProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const isAtTopRef = useRef(true);
+  const liquidGlass = useLiquidGlass();
   const headerCellRefs = useRef<Array<HTMLDivElement | null>>([]);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const [columnWidths, setColumnWidths] = useState<readonly number[] | null>(null);
@@ -151,20 +162,41 @@ export function VirtualFlowTable({
     };
   }, []);
 
+  const getFlowKey = useCallback(
+    (index: number): number => flows[index]?.id ?? index,
+    [flows],
+  );
+
   const rowVirtualizer = useVirtualizer({
     count: flows.length,
+    getItemKey: getFlowKey,
+    // Holds the rows being read in place while newer flows arrive above them.
+    anchorTo: isAtTopRef.current ? "start" : "end",
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: OVERSCAN,
     scrollMargin: HEADER_HEIGHT,
+    scrollPaddingStart: HEADER_HEIGHT,
+    scrollPaddingEnd: BOTTOM_PADDING,
+    paddingEnd: BOTTOM_PADDING,
   });
 
   const virtualRows = rowVirtualizer.getVirtualItems();
-  const bodyHeight = Math.max(0, rowVirtualizer.getTotalSize() - HEADER_HEIGHT);
+  const lastRenderedIndex = virtualRows[virtualRows.length - 1]?.index ?? 0;
+  const isNearOldestFlow = lastRenderedIndex >= flows.length - LOAD_OLDER_WITHIN_ROWS;
+
+  useEffect(() => {
+    if (isNearOldestFlow) {
+      onReachOldestFlows();
+    }
+  }, [flows, isNearOldestFlow, onReachOldestFlows]);
 
   function handleScroll(event: UIEvent<HTMLDivElement>): void {
-    const scrollElement = event.currentTarget;
-    scrollElement.style.setProperty("--flow-table-scroll-top", `${scrollElement.scrollTop}px`);
+    const { scrollTop } = event.currentTarget;
+    isAtTopRef.current = scrollTop <= 0;
+    if (liquidGlass) {
+      bodyRef.current?.style.setProperty("--flow-table-scroll-top", `${scrollTop}px`);
+    }
   }
 
   function handleRowClick(flow: FlowSummary): void {
@@ -180,7 +212,7 @@ export function VirtualFlowTable({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    const currentIndex = flows.findIndex((flow) => flow.id === selectedFlowId);
+    const currentIndex = selectedFlowId === null ? -1 : findFlowIndex(flows, selectedFlowId);
     const nextIndex = resolveRowNavigation(event.key, currentIndex, flows.length);
     if (nextIndex === null) {
       return;
@@ -371,8 +403,9 @@ export function VirtualFlowTable({
           <div className="flow-table__empty">No captured flows</div>
         ) : (
           <div
+            ref={bodyRef}
             className="flow-table__body"
-            style={{ height: `${bodyHeight}px` }}
+            style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
             role="rowgroup"
           >
             {virtualRows.map((virtualRow) => {
@@ -381,6 +414,8 @@ export function VirtualFlowTable({
                 return null;
               }
 
+              // Counted from the oldest flow so stripes stay put when newer flows arrive.
+              const isStriped = (flows.length - virtualRow.index) % 2 === 0;
               const isSelected = flow.id === selectedFlowId;
               const isModified = flow.autoModified || flow.manualModified;
               const rowStyle: CSSProperties = {
@@ -396,7 +431,7 @@ export function VirtualFlowTable({
                   aria-selected={isSelected}
                   className={classNames(
                     "flow-table__row",
-                    virtualRow.index % 2 === 1 && "flow-table__row--striped",
+                    isStriped && "flow-table__row--striped",
                     isSelected && "is-selected",
                   )}
                   style={rowStyle}

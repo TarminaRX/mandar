@@ -245,7 +245,8 @@ export function CodeEditor({
       return;
     }
 
-    const selection = view.state.selection.main;
+    // New text in a read-only editor is a different message, so the old selection means nothing.
+    const selection = readOnlyRef.current ? { anchor: 0, head: 0 } : view.state.selection.main;
     const nextAnchor = Math.min(selection.anchor, value.length);
     const nextHead = Math.min(selection.head, value.length);
 

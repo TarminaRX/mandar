@@ -258,14 +258,17 @@ export interface ProxyStatus {
 
 export type StatusClass = "2xx" | "3xx" | "4xx" | "5xx";
 
-export interface FlowQuery {
+export interface FlowFilter {
   readonly host: string | null;
   readonly method: string | null;
   readonly statusClass: StatusClass | null;
   readonly search: string | null;
   readonly modifiedOnly: boolean;
+}
+
+export interface FlowQuery extends FlowFilter {
   readonly limit: number;
-  readonly offset: number;
+  readonly beforeId: FlowId | null;
 }
 
 export interface FlowBatchEvent {
