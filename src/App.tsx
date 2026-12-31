@@ -411,8 +411,8 @@ export function App(): ReactElement {
     let cancelled = false;
 
     async function hydrate(): Promise<void> {
-      const [statusResult, configResult, caResult] = await Promise.all([
-        getProxyStatus(),
+      const [startResult, configResult, caResult] = await Promise.all([
+        startProxy(),
         getProxyConfig(),
         getCaInfo(),
       ]);
@@ -421,10 +421,15 @@ export function App(): ReactElement {
         return;
       }
 
+      if (!startResult.ok) {
+        reportIpcError(startResult.error);
+      }
+      const statusResult = startResult.ok ? startResult : await getProxyStatus();
+      if (cancelled) {
+        return;
+      }
       if (statusResult.ok) {
         setProxyStatus(statusResult.value);
-      } else {
-        reportIpcError(statusResult.error);
       }
 
       if (configResult.ok) {

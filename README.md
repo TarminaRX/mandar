@@ -17,7 +17,7 @@ Mandar is a local MITM proxy built for macOS. It pairs a headless Rust proxy eng
 
 Mandar is in **alpha** and under heavy development. Expect rough edges, and expect features, settings and saved data to change between builds. [Bug reports](https://github.com/TarminaRX/mandar/issues) are welcome.
 
-Builds are numbered `0.1.1`, then `0.1.1-2`, `0.1.1-3` and so on. The sidebar shows the one you are running.
+Every new build raises the version by `0.0.1`. The sidebar shows the one you are running.
 
 ## Capabilities
 
@@ -44,7 +44,7 @@ xattr -dr com.apple.quarantine /Applications/Mandar.app
 
 ### Quick start
 
-1. Toggle the proxy on in the sidebar. By default, Mandar listens on `127.0.0.1:8080`.
+1. Open Mandar. The proxy starts on its own and listens on `127.0.0.1:8080` by default. The switch in the sidebar turns it off.
 2. Open **Settings -> Certificate** and click **Install** next to **Keychain** to trust the local root CA for SSL (or pull it from `http://mandar.local/cert` / export PEM or DER for another device or simulator).
 3. Route a browser, simulator, or CLI through the proxy:
 

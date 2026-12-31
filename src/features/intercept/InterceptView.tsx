@@ -4,6 +4,7 @@ import {
   HttpMessageInspector,
   type InspectorMessage,
 } from "../../components/http/HttpMessageInspector";
+import { SplitPane } from "../../components/layout/SplitPane";
 import { useMotionBlur } from "../../components/motion/useMotionBlur";
 import { Button } from "../../components/primitives/Button";
 import { classNames } from "../../components/primitives/classNames";
@@ -12,6 +13,7 @@ import { Icon } from "../../components/primitives/Icon";
 import type { PendingIntercept } from "../../domain/types";
 import { pendingKeyFor } from "./pendingQueue";
 import type { InterceptSession } from "./useInterceptSession";
+import { useQueueRatio } from "./useQueueRatio";
 import "../../components/layout/SourceList.css";
 import "./InterceptView.css";
 
@@ -133,6 +135,8 @@ export function InterceptView({
 }: InterceptViewProps): ReactElement {
   const { activePending, activeDraft, forward } = session;
   const editorKey = activePending === null ? null : pendingKeyFor(activePending);
+  const viewRef = useRef<HTMLDivElement | null>(null);
+  const { ratio: queueRatio, saveRatio } = useQueueRatio(viewRef);
   const editorRef = useRef<HTMLDivElement | null>(null);
   useMotionBlur(editorRef, editorKey, "content");
 
@@ -184,66 +188,86 @@ export function InterceptView({
     };
   }, [activeDraft, activePending]);
 
-  return (
-    <div className="intercept-view">
-      {session.pendingIntercepts.length > 0 ? (
-        <div className="intercept-view__queue">
-          <div className="source-list" role="listbox" aria-label="Paused flows">
-            {session.pendingIntercepts.map((pending) => {
-              const pendingKey = pendingKeyFor(pending);
-              const isActive = pendingKey === editorKey;
-              const rowText = describePending(pending);
-              return (
-                <button
-                  key={pendingKey}
-                  type="button"
-                  role="option"
-                  aria-selected={isActive}
-                  className={classNames("source-list__row", isActive && "is-selected")}
-                  onClick={() => session.selectPending(pendingKey)}
-                >
-                  <span className="source-list__text">
-                    <span className="source-list__title">{rowText.title}</span>
-                    <span className="source-list__detail">{rowText.detail}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
+  const editor = (
+    <div ref={editorRef} className="intercept-view__editor">
+      {activePending !== null && activeDraft !== null && inspectorMessage !== null ? (
+        <HttpMessageInspector
+          key={editorKey}
+          kind={activePending.direction}
+          message={inspectorMessage}
+          editable
+          bodyTruncated={activePending.bodyTruncated}
+          rawText={activeDraft.rawText}
+          rawProblem={activeDraft.rawProblem}
+          onRawTextChange={session.setDraftRawText}
+          onHeadersChange={session.setDraftHeaders}
+          onBodyChange={session.setDraftBody}
+        />
+      ) : (
+        <EmptyState
+          icon={<Icon name="interceptLarge" />}
+          title={interceptEnabled ? "Nothing Paused" : "Intercept Is Off"}
+          subtitle={
+            interceptEnabled
+              ? "Matching requests will stop here"
+              : "Turn it on to pause and edit requests"
+          }
+          action={
+            <Button onClick={() => onInterceptEnabledChange(!interceptEnabled)}>
+              {interceptEnabled ? "Turn Off" : "Turn On"}
+            </Button>
+          }
+        />
+      )}
+    </div>
+  );
 
-      <div ref={editorRef} className="intercept-view__editor">
-        {activePending !== null && activeDraft !== null && inspectorMessage !== null ? (
-          <HttpMessageInspector
-            key={editorKey}
-            kind={activePending.direction}
-            message={inspectorMessage}
-            editable
-            bodyTruncated={activePending.bodyTruncated}
-            rawText={activeDraft.rawText}
-            rawProblem={activeDraft.rawProblem}
-            onRawTextChange={session.setDraftRawText}
-            onHeadersChange={session.setDraftHeaders}
-            onBodyChange={session.setDraftBody}
-          />
-        ) : (
-          <EmptyState
-            icon={<Icon name="interceptLarge" />}
-            title={interceptEnabled ? "Nothing Paused" : "Intercept Is Off"}
-            subtitle={
-              interceptEnabled
-                ? "Matching requests will stop here"
-                : "Turn it on to pause and edit requests"
-            }
-            action={
-              <Button onClick={() => onInterceptEnabledChange(!interceptEnabled)}>
-                {interceptEnabled ? "Turn Off" : "Turn On"}
-              </Button>
-            }
-          />
-        )}
+  if (session.pendingIntercepts.length === 0 || queueRatio === null) {
+    return (
+      <div ref={viewRef} className="intercept-view">
+        {editor}
       </div>
+    );
+  }
+
+  const queue = (
+    <div className="intercept-view__queue">
+      <div className="source-list" role="listbox" aria-label="Paused flows">
+        {session.pendingIntercepts.map((pending) => {
+          const pendingKey = pendingKeyFor(pending);
+          const isActive = pendingKey === editorKey;
+          const rowText = describePending(pending);
+          return (
+            <button
+              key={pendingKey}
+              type="button"
+              role="option"
+              aria-selected={isActive}
+              className={classNames("source-list__row", isActive && "is-selected")}
+              onClick={() => session.selectPending(pendingKey)}
+            >
+              <span className="source-list__text">
+                <span className="source-list__title">{rowText.title}</span>
+                <span className="source-list__detail">{rowText.detail}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div ref={viewRef} className="intercept-view">
+      <SplitPane
+        direction="horizontal"
+        initialRatio={queueRatio}
+        onResized={saveRatio}
+        primaryMinPx={160}
+        secondaryMinPx={360}
+        primary={queue}
+        secondary={editor}
+      />
     </div>
   );
 }

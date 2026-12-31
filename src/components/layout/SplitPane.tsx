@@ -19,6 +19,8 @@ export interface SplitPaneProps {
   readonly primary: ReactNode;
   readonly secondary: ReactNode;
   readonly initialRatio?: number;
+  /** Called once per resize by the user, and never for a window resize. */
+  readonly onResized?: (ratio: number) => void;
   readonly minRatio?: number;
   readonly maxRatio?: number;
   readonly primaryMinPx?: number;
@@ -35,6 +37,7 @@ export function SplitPane({
   primary,
   secondary,
   initialRatio = 0.5,
+  onResized,
   minRatio = 0.15,
   maxRatio = 0.85,
   primaryMinPx = 0,
@@ -113,6 +116,7 @@ export function SplitPane({
     setDragging(true);
 
     const containerRect = containerElement.getBoundingClientRect();
+    let draggedRatio: number | null = null;
 
     function handlePointerMove(moveEvent: PointerEvent): void {
       const totalSize = direction === "horizontal" ? containerRect.width : containerRect.height;
@@ -124,7 +128,8 @@ export function SplitPane({
         direction === "horizontal"
           ? moveEvent.clientX - containerRect.left
           : moveEvent.clientY - containerRect.top;
-      setRatio(clampRatio(offset / totalSize));
+      draggedRatio = clampRatio(offset / totalSize);
+      setRatio(draggedRatio);
     }
 
     function handlePointerUp(): void {
@@ -132,6 +137,9 @@ export function SplitPane({
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       dragCleanupRef.current = null;
+      if (draggedRatio !== null) {
+        onResized?.(draggedRatio);
+      }
     }
 
     window.addEventListener("pointermove", handlePointerMove);
@@ -141,6 +149,12 @@ export function SplitPane({
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
     };
+  }
+
+  function resizeTo(candidate: number): void {
+    const nextRatio = clampRatio(candidate);
+    setRatio(nextRatio);
+    onResized?.(nextRatio);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
@@ -163,19 +177,19 @@ export function SplitPane({
 
     if (event.key === "Home") {
       event.preventDefault();
-      setRatio(clampRatio(minRatio));
+      resizeTo(minRatio);
       return;
     }
 
     if (event.key === "End") {
       event.preventDefault();
-      setRatio(clampRatio(maxRatio));
+      resizeTo(maxRatio);
       return;
     }
 
     if (delta !== 0) {
       event.preventDefault();
-      setRatio((currentRatio) => clampRatio(currentRatio + delta));
+      resizeTo(ratio + delta);
     }
   }
 

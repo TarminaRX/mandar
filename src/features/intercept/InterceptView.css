@@ -9,7 +9,7 @@
 
 .intercept-view__queue {
   display: flex;
-  flex: 0 0 240px;
+  flex: 1 1 auto;
   min-height: 0;
 }
 
