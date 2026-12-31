@@ -11,9 +11,13 @@ export type FlowDetailState =
   | { readonly kind: "ready"; readonly detail: FlowDetail }
   | { readonly kind: "failed"; readonly errorMessage: string };
 
-/** Keeps the previous flow on screen until the next one arrives, so the inspector never blinks. */
+/**
+ * Keeps the previous flow on screen until the next one arrives, so the inspector never blinks.
+ * A new `liveBytes` loads the same flow again, because its response has grown.
+ */
 export function useFlowDetail(
   flowId: FlowId | null,
+  liveBytes: number | null,
   onError: (message: string) => void,
 ): FlowDetailState {
   const [detailState, setDetailState] = useState<FlowDetailState>({ kind: "empty" });
@@ -66,7 +70,7 @@ export function useFlowDetail(
       active = false;
       window.clearTimeout(timer);
     };
-  }, [flowId]);
+  }, [flowId, liveBytes]);
 
   return detailState;
 }

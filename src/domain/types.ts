@@ -56,8 +56,17 @@ export interface FlowMessageSnapshot {
   readonly sizeBytes: number;
 }
 
+/** The first lines before any rule or manual edit. `FlowSummary` holds the final ones. */
+export interface OriginalStartLine {
+  readonly method: string;
+  readonly url: string;
+  readonly status: number | null;
+}
+
 export interface FlowDetail {
   readonly summary: FlowSummary;
+  /** Null for flows captured before Mandar kept it. */
+  readonly originalStartLine: OriginalStartLine | null;
   readonly requestOriginal: FlowMessageSnapshot;
   readonly requestModified: FlowMessageSnapshot | null;
   readonly responseOriginal: FlowMessageSnapshot | null;
@@ -300,6 +309,7 @@ export interface FlowBatchEvent {
 }
 
 export type InterceptEvent =
+  | { readonly kind: "snapshot"; readonly pending: readonly PendingIntercept[] }
   | { readonly kind: "queued"; readonly intercept: PendingIntercept }
   | { readonly kind: "resolved"; readonly flowId: FlowId; readonly direction: Direction }
   | { readonly kind: "timedOut"; readonly flowId: FlowId; readonly direction: Direction };

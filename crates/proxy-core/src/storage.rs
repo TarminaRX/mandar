@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS flow_bodies (
     res_body BLOB,
     res_headers_modified_json TEXT,
     res_body_modified BLOB,
-    matched_rule_ids_json TEXT NOT NULL DEFAULT '[]'
+    matched_rule_ids_json TEXT NOT NULL DEFAULT '[]',
+    original_start_line_json TEXT
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS flows_fts USING fts5(
@@ -200,6 +201,7 @@ impl Storage {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         connection.execute_batch(SCHEMA_SQL)?;
+        add_original_start_line_column(&connection)?;
 
         let seeded: Option<String> = connection
             .query_row(
@@ -254,35 +256,28 @@ impl Storage {
         Ok(true)
     }
 
+    /// Returns false when the flow was deleted, even if an imported one has taken its id since.
+    pub(crate) fn update_flow_if_present(&self, flow: &FlowDetail) -> Result<bool, ProxyError> {
+        let mut connection = self.lock_connection()?;
+        let transaction = connection.transaction()?;
+        let is_present: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM flows WHERE id = ?1 AND started_at = ?2)",
+            params![flow_id_to_sql(flow.summary.id)?, flow.summary.started_at_ms],
+            |row| row.get(0),
+        )?;
+        if !is_present {
+            return Ok(false);
+        }
+
+        update_flow_on_connection(&transaction, flow)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
     pub fn update_flow_response(&self, flow: &FlowDetail) -> Result<(), ProxyError> {
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction()?;
-        let summary = &flow.summary;
-
-        let updated_summary_rows = update_flow_summary_on_connection(&transaction, summary)?;
-        if updated_summary_rows == 0 {
-            return Err(ProxyError::Storage(format!(
-                "flow {} does not exist",
-                summary.id
-            )));
-        }
-
-        let updated_body_rows = update_flow_bodies_on_connection(&transaction, flow)?;
-        if updated_body_rows == 0 {
-            return Err(ProxyError::Storage(format!(
-                "flow bodies for {} do not exist",
-                summary.id
-            )));
-        }
-
-        refresh_flow_fts(
-            &transaction,
-            summary,
-            &flow.request_original,
-            flow.request_modified.as_ref(),
-            flow.response_original.as_ref(),
-            flow.response_modified.as_ref(),
-        )?;
+        update_flow_on_connection(&transaction, flow)?;
         transaction.commit()?;
         Ok(())
     }
@@ -394,7 +389,7 @@ impl Storage {
         let mut body_statement = connection.prepare(
             "SELECT req_headers_json, req_body, req_headers_modified_json, req_body_modified, \
              res_headers_json, res_body, res_headers_modified_json, res_body_modified, \
-             matched_rule_ids_json FROM flow_bodies WHERE flow_id = ?1",
+             matched_rule_ids_json, original_start_line_json FROM flow_bodies WHERE flow_id = ?1",
         )?;
         let mut body_rows = body_statement.query(params![flow_id_sql])?;
         let Some(row) = body_rows.next()? else {
@@ -412,6 +407,7 @@ impl Storage {
         let res_headers_modified_json: Option<String> = row.get(6)?;
         let res_body_modified: Option<Vec<u8>> = row.get(7)?;
         let matched_rule_ids_json: String = row.get(8)?;
+        let original_start_line_json: Option<String> = row.get(9)?;
 
         let request_original =
             read_snapshot(Some(req_headers_json), req_body)?.ok_or_else(|| {
@@ -428,8 +424,16 @@ impl Storage {
                 ProxyError::Storage(format!("invalid stored matched rule ids JSON: {error}"))
             })?;
 
+        let original_start_line = match original_start_line_json {
+            Some(json) => Some(serde_json::from_str(&json).map_err(|error| {
+                ProxyError::Storage(format!("invalid stored start line JSON: {error}"))
+            })?),
+            None => None,
+        };
+
         Ok(Some(FlowDetail {
             summary,
+            original_start_line,
             request_original,
             request_modified,
             response_original,
@@ -834,8 +838,9 @@ fn insert_flow_on_connection(connection: &Connection, flow: &FlowDetail) -> Resu
     connection.execute(
         "INSERT INTO flow_bodies (flow_id, req_headers_json, req_body, \
          req_headers_modified_json, req_body_modified, res_headers_json, res_body, \
-         res_headers_modified_json, res_body_modified, matched_rule_ids_json) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+         res_headers_modified_json, res_body_modified, matched_rule_ids_json, \
+         original_start_line_json) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             values.id,
             bodies.req_headers_json,
@@ -847,6 +852,7 @@ fn insert_flow_on_connection(connection: &Connection, flow: &FlowDetail) -> Resu
             bodies.res_headers_modified_json,
             bodies.res_body_modified,
             bodies.matched_rule_ids_json,
+            bodies.original_start_line_json,
         ],
     )?;
 
@@ -859,6 +865,35 @@ fn insert_flow_on_connection(connection: &Connection, flow: &FlowDetail) -> Resu
         flow.response_modified.as_ref(),
     )?;
     Ok(())
+}
+
+fn update_flow_on_connection(connection: &Connection, flow: &FlowDetail) -> Result<(), ProxyError> {
+    let summary = &flow.summary;
+
+    let updated_summary_rows = update_flow_summary_on_connection(connection, summary)?;
+    if updated_summary_rows == 0 {
+        return Err(ProxyError::Storage(format!(
+            "flow {} does not exist",
+            summary.id
+        )));
+    }
+
+    let updated_body_rows = update_flow_bodies_on_connection(connection, flow)?;
+    if updated_body_rows == 0 {
+        return Err(ProxyError::Storage(format!(
+            "flow bodies for {} do not exist",
+            summary.id
+        )));
+    }
+
+    refresh_flow_fts(
+        connection,
+        summary,
+        &flow.request_original,
+        flow.request_modified.as_ref(),
+        flow.response_original.as_ref(),
+        flow.response_modified.as_ref(),
+    )
 }
 
 fn update_flow_summary_on_connection(
@@ -906,7 +941,7 @@ fn update_flow_bodies_on_connection(
         "UPDATE flow_bodies SET req_headers_json = ?1, req_body = ?2, \
          req_headers_modified_json = ?3, req_body_modified = ?4, res_headers_json = ?5, \
          res_body = ?6, res_headers_modified_json = ?7, res_body_modified = ?8, \
-         matched_rule_ids_json = ?9 WHERE flow_id = ?10",
+         matched_rule_ids_json = ?9, original_start_line_json = ?10 WHERE flow_id = ?11",
         params![
             bodies.req_headers_json,
             bodies.req_body,
@@ -917,6 +952,7 @@ fn update_flow_bodies_on_connection(
             bodies.res_headers_modified_json,
             bodies.res_body_modified,
             bodies.matched_rule_ids_json,
+            bodies.original_start_line_json,
             flow_id_sql,
         ],
     )?;
@@ -933,6 +969,7 @@ struct EncodedFlowBodies {
     res_headers_modified_json: Option<String>,
     res_body_modified: Option<Vec<u8>>,
     matched_rule_ids_json: String,
+    original_start_line_json: Option<String>,
 }
 
 fn encode_flow_bodies(flow: &FlowDetail) -> Result<EncodedFlowBodies, ProxyError> {
@@ -966,6 +1003,13 @@ fn encode_flow_bodies(flow: &FlowDetail) -> Result<EncodedFlowBodies, ProxyError
         ProxyError::Storage(format!("failed to serialize matched rule ids: {error}"))
     })?;
 
+    let original_start_line_json = match &flow.original_start_line {
+        Some(start_line) => Some(serde_json::to_string(start_line).map_err(|error| {
+            ProxyError::Storage(format!("failed to serialize start line: {error}"))
+        })?),
+        None => None,
+    };
+
     Ok(EncodedFlowBodies {
         req_headers_json,
         req_body,
@@ -976,6 +1020,7 @@ fn encode_flow_bodies(flow: &FlowDetail) -> Result<EncodedFlowBodies, ProxyError
         res_headers_modified_json,
         res_body_modified,
         matched_rule_ids_json,
+        original_start_line_json,
     })
 }
 
@@ -1457,6 +1502,30 @@ fn combinator_from_db(value: &str) -> Result<Combinator, ProxyError> {
     }
 }
 
+// Databases and sessions written by older versions lack this column.
+fn has_original_start_line_column(
+    connection: &Connection,
+    schema: &str,
+) -> Result<bool, ProxyError> {
+    let column_exists = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('flow_bodies', ?1) \
+         WHERE name = 'original_start_line_json')",
+        params![schema],
+        |row| row.get(0),
+    )?;
+    Ok(column_exists)
+}
+
+fn add_original_start_line_column(connection: &Connection) -> Result<(), ProxyError> {
+    if !has_original_start_line_column(connection, "main")? {
+        connection.execute(
+            "ALTER TABLE flow_bodies ADD COLUMN original_start_line_json TEXT",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
 fn imported_table_exists(connection: &Connection, table: &str) -> Result<bool, ProxyError> {
     let table_marker: Option<i64> = connection
         .query_row(
@@ -1487,6 +1556,11 @@ fn copy_attached_session(connection: &mut Connection) -> Result<(), ProxyError> 
     // Sessions exported by older versions have no WebSocket messages.
     let has_websocket_messages = imported_table_exists(connection, "websocket_messages")?
         && imported_table_exists(connection, "websocket_messages_fts")?;
+    let imported_start_line = if has_original_start_line_column(connection, "imported")? {
+        "original_start_line_json"
+    } else {
+        "NULL"
+    };
 
     let transaction = connection.transaction()?;
     delete_all_flows_on_connection(&transaction)?;
@@ -1503,12 +1577,16 @@ fn copy_attached_session(connection: &mut Connection) -> Result<(), ProxyError> 
         [],
     )?;
     transaction.execute(
-        "INSERT INTO flow_bodies (flow_id, req_headers_json, req_body, \
-         req_headers_modified_json, req_body_modified, res_headers_json, res_body, \
-         res_headers_modified_json, res_body_modified, matched_rule_ids_json) \
-         SELECT flow_id, req_headers_json, req_body, req_headers_modified_json, \
-         req_body_modified, res_headers_json, res_body, res_headers_modified_json, \
-         res_body_modified, matched_rule_ids_json FROM imported.flow_bodies",
+        &format!(
+            "INSERT INTO flow_bodies (flow_id, req_headers_json, req_body, \
+             req_headers_modified_json, req_body_modified, res_headers_json, res_body, \
+             res_headers_modified_json, res_body_modified, matched_rule_ids_json, \
+             original_start_line_json) \
+             SELECT flow_id, req_headers_json, req_body, req_headers_modified_json, \
+             req_body_modified, res_headers_json, res_body, res_headers_modified_json, \
+             res_body_modified, matched_rule_ids_json, {imported_start_line} \
+             FROM imported.flow_bodies"
+        ),
         [],
     )?;
     transaction.execute(
@@ -1657,6 +1735,7 @@ mod tests {
     use super::*;
     use crate::types::{
         ImpersonatedBrowser, ImpersonationConfig, ImpersonationProfile, JsonPatchOp,
+        OriginalStartLine,
     };
 
     fn temp_file_path(prefix: &str, extension: &str) -> PathBuf {
@@ -1720,6 +1799,11 @@ mod tests {
                 dropped: false,
                 error: None,
             },
+            original_start_line: Some(OriginalStartLine {
+                method: "PATCH".to_owned(),
+                url: format!("https://{host}/before-edit"),
+                status: Some(418),
+            }),
             request_original,
             request_modified: None,
             response_original,
@@ -3204,6 +3288,46 @@ mod tests {
         assert!(search_flow_ids(&target, "needle").is_empty());
 
         let _ = std::fs::remove_file(&session_path);
+    }
+
+    #[test]
+    fn databases_without_original_start_lines_still_open_and_import() {
+        let old_path = temp_file_path("mandar-old-flows", "db");
+        let old_storage = Storage::open_file(&old_path).expect("create database");
+        old_storage
+            .insert_flow(&sample_flow(1))
+            .expect("insert flow");
+        old_storage
+            .lock_connection()
+            .expect("lock connection")
+            .execute_batch("ALTER TABLE flow_bodies DROP COLUMN original_start_line_json")
+            .expect("return to the old schema");
+
+        let importing_storage = Storage::open_in_memory().expect("open storage");
+        importing_storage
+            .import_session(&old_path)
+            .expect("import old session");
+        drop(old_storage);
+        let upgraded_storage = Storage::open_file(&old_path).expect("open old database");
+
+        for storage in [&importing_storage, &upgraded_storage] {
+            let old_flow = storage
+                .get_flow_detail(FlowId(1))
+                .expect("read old flow")
+                .expect("old flow exists");
+            assert_eq!(old_flow.original_start_line, None);
+
+            let new_flow = sample_flow(2);
+            storage.insert_flow(&new_flow).expect("insert new flow");
+            assert_eq!(
+                storage.get_flow_detail(FlowId(2)).expect("read new flow"),
+                Some(new_flow)
+            );
+        }
+
+        for path in unlock_file_paths(&old_path) {
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     #[test]

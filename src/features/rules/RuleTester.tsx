@@ -52,6 +52,14 @@ function formatMatchedRuleNames(
   return matchedNames.length > 0 ? matchedNames.join(", ") : "None";
 }
 
+/** Without a rule that decides, intercept pauses everything. */
+function formatPausingRuleNames(
+  rules: readonly InterceptRule[],
+  matchedRuleIds: readonly RuleId[],
+): string {
+  return matchedRuleIds.length > 0 ? formatMatchedRuleNames(rules, matchedRuleIds) : "Default";
+}
+
 interface RuleTestResultViewProps {
   readonly result: RuleTestResult;
   readonly interceptRules: readonly InterceptRule[];
@@ -82,7 +90,7 @@ function RuleTestResultView({
         <FormRow label="Paused by">
           <span className="form-row__value">
             {result.interceptMatched
-              ? formatMatchedRuleNames(interceptRules, result.matchedInterceptRuleIds)
+              ? formatPausingRuleNames(interceptRules, result.matchedInterceptRuleIds)
               : "None"}
           </span>
         </FormRow>

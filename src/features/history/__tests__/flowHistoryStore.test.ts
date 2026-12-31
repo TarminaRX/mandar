@@ -95,6 +95,30 @@ describe("flow history store", () => {
     expect(store.getHistory().hasOlderFlows).toBe(false);
   });
 
+  it("keeps flows and clears that arrive while the list is loading", async () => {
+    let deliverPage: (result: AppResult<readonly FlowSummary[]>) => void = () => {};
+    const startReload = (): Promise<void> => {
+      queryFlowsMock.mockReturnValueOnce(
+        new Promise((resolve) => {
+          deliverPage = resolve;
+        }),
+      );
+      return store.reload();
+    };
+
+    const firstReload = startReload();
+    store.applyBatch({ flows: [makeFlow(3)], cleared: false });
+    deliverPage({ ok: true, value: [makeFlow(2), makeFlow(1)] });
+    await firstReload;
+    expect(readFlowIds(store)).toEqual([3, 2, 1]);
+
+    const secondReload = startReload();
+    store.applyBatch({ flows: [makeFlow(4)], cleared: true });
+    deliverPage({ ok: true, value: [makeFlow(3), makeFlow(2), makeFlow(1)] });
+    await secondReload;
+    expect(readFlowIds(store)).toEqual([4]);
+  });
+
   it("asks for one older page at a time", async () => {
     serveStoredFlows(2000);
     await store.reload();

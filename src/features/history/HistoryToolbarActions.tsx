@@ -49,6 +49,8 @@ const STATUS_OPTIONS: readonly SelectMenuOption<StatusFilter>[] = [
   { value: "5xx", label: "5xx" },
 ];
 
+const DEFAULT_EXPORT_PATH = "~/Downloads/mandar-session.mandar";
+
 function normalizeMethodFilter(method: string | null): MethodFilter {
   if (method === null) {
     return "all";
@@ -125,7 +127,7 @@ function SessionPathPopover({
         <TextField
           value={path}
           disabled={busy}
-          placeholder={isExport ? "mandar-session.mandar" : "/path/to/session.mandar"}
+          placeholder={isExport ? DEFAULT_EXPORT_PATH : "/path/to/session.mandar"}
           aria-label="Session file path"
           mono
           onChange={(event) => onPathChange(event.currentTarget.value)}
@@ -157,6 +159,8 @@ export interface HistoryToolbarActionsProps {
   readonly flowHistory: FlowHistoryStore;
   readonly filter: FlowFilter;
   readonly onFilterChange: (filter: FlowFilter) => void;
+  /** A session also carries its rules. */
+  readonly onSessionImported: () => Promise<void>;
   readonly onError: (message: string) => void;
   readonly searchFocusSignal: number;
   readonly onSearchFocusHandled: () => void;
@@ -166,6 +170,7 @@ export function HistoryToolbarActions({
   flowHistory,
   filter,
   onFilterChange,
+  onSessionImported,
   onError,
   searchFocusSignal,
   onSearchFocusHandled,
@@ -214,7 +219,7 @@ export function HistoryToolbarActions({
   }
 
   function openSessionPopover(mode: SessionPopoverMode): void {
-    setSessionPath(mode === "export" ? "mandar-session.mandar" : "");
+    setSessionPath(mode === "export" ? DEFAULT_EXPORT_PATH : "");
     setSessionError(null);
     setSessionMode((current) => (current === mode ? null : mode));
   }
@@ -248,6 +253,7 @@ export function HistoryToolbarActions({
     setSessionMode(null);
     if (mode === "import") {
       void flowHistory.reload();
+      void onSessionImported();
     }
   }
 

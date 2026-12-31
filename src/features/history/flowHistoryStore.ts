@@ -46,6 +46,7 @@ export function createFlowHistoryStore(onError: (error: IpcError) => void): Flow
   let listGeneration = 0;
   let loadingOlderFlows = false;
   let reloadPending = false;
+  let batchesDuringReload: FlowBatchEvent[] = [];
 
   function publish(nextHistory: FlowHistory): void {
     history = nextHistory;
@@ -71,6 +72,7 @@ export function createFlowHistoryStore(onError: (error: IpcError) => void): Flow
   async function reload(): Promise<void> {
     reloadPending = true;
     reloadRequestId += 1;
+    batchesDuringReload = [];
     const requestId = reloadRequestId;
     const result = await queryFlows({ ...activeFilter, limit: FLOW_PAGE_SIZE, beforeId: null });
     if (requestId !== reloadRequestId) {
@@ -85,6 +87,13 @@ export function createFlowHistoryStore(onError: (error: IpcError) => void): Flow
       flows: result.value,
       hasOlderFlows: result.value.length === FLOW_PAGE_SIZE,
     });
+
+    // The query may have run before these flows were stored, or before History was cleared.
+    const missedBatches = batchesDuringReload;
+    batchesDuringReload = [];
+    for (const batch of missedBatches) {
+      applyBatch(batch);
+    }
   }
 
   async function loadOlderFlows(): Promise<void> {
@@ -122,6 +131,10 @@ export function createFlowHistoryStore(onError: (error: IpcError) => void): Flow
   }
 
   function applyBatch(batch: FlowBatchEvent): void {
+    if (reloadPending) {
+      batchesDuringReload.push(batch);
+    }
+
     if (batch.cleared) {
       const matchingFlows = batch.flows.filter((flow) => flowMatchesFilter(flow, activeFilter));
       replaceList({ flows: sortNewestFirst(matchingFlows), hasOlderFlows: false });

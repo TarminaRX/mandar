@@ -83,6 +83,7 @@ describe("validateRegexPatternSyntax", () => {
   it("accepts valid patterns and rejects invalid ones", () => {
     expect(validateRegexPatternSyntax("^/api/v[0-9]+/")).toBeNull();
     expect(validateRegexPatternSyntax("([unclosed")).not.toBeNull();
+    expect(validateRegexPatternSyntax("(?i)^/api/(?P<version>v[0-9]+)")).toBeNull();
   });
 });
 

@@ -340,6 +340,7 @@ export function useRulesWorkspace(options: UseRulesWorkspaceOptions): RulesWorks
       for (const rule of parsed.value.interceptRules) {
         const result = await saveInterceptRule(rule);
         if (!result.ok) {
+          await reloadRules();
           return {
             ok: false,
             error: `Intercept rule "${rule.name}": ${result.error.message}`,
@@ -352,6 +353,7 @@ export function useRulesWorkspace(options: UseRulesWorkspaceOptions): RulesWorks
       for (const rule of parsed.value.rewriteRules) {
         const result = await saveRewriteRule(rule);
         if (!result.ok) {
+          await reloadRules();
           return {
             ok: false,
             error: `Rewrite rule "${rule.name}": ${result.error.message}`,

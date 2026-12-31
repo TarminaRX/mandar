@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use proxy_core::{
     CaAuthority, CaExportFormat, CaInfo, FlowBatchEvent, FlowDetail, FlowId, FlowQuery,
     FlowSummary, ImpersonationProfileInfo, InterceptDecision, InterceptEvent, InterceptRule,
@@ -8,11 +6,12 @@ use proxy_core::{
     WebSocketMessagePage,
 };
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{AppHandle, State};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::error::IpcError;
 use crate::keychain::{self, CaTrust, KeychainError};
+use crate::typed_path::resolve_typed_path;
 use crate::AppState;
 
 #[tauri::command]
@@ -60,13 +59,15 @@ pub fn get_ca_info(state: State<'_, AppState>) -> Result<CaInfo, IpcError> {
 
 #[tauri::command]
 pub async fn export_ca_cert(
+    app: AppHandle,
     state: State<'_, AppState>,
     format: CaExportFormat,
     destination_path: String,
 ) -> Result<String, IpcError> {
+    let destination = resolve_typed_path(&app, &destination_path)?;
     state
         .proxy_service
-        .export_ca_cert(Path::new(&destination_path), format)
+        .export_ca_cert(&destination, format)
         .await
         .map_err(IpcError::from)
 }
@@ -216,19 +217,29 @@ pub async fn clear_history(state: State<'_, AppState>) -> Result<(), IpcError> {
 }
 
 #[tauri::command]
-pub async fn export_session(state: State<'_, AppState>, path: String) -> Result<(), IpcError> {
+pub async fn export_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), IpcError> {
+    let destination = resolve_typed_path(&app, &path)?;
     state
         .proxy_service
-        .export_session(Path::new(&path))
+        .export_session(&destination)
         .await
         .map_err(IpcError::from)
 }
 
 #[tauri::command]
-pub async fn import_session(state: State<'_, AppState>, path: String) -> Result<(), IpcError> {
+pub async fn import_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), IpcError> {
+    let source = resolve_typed_path(&app, &path)?;
     state
         .proxy_service
-        .import_session(Path::new(&path))
+        .import_session(&source)
         .await
         .map_err(IpcError::from)
 }
@@ -395,22 +406,28 @@ pub fn subscribe_intercepts(
     state: State<'_, AppState>,
     channel: Channel<InterceptEvent>,
 ) -> Result<(), IpcError> {
-    let mut receiver = state.proxy_service.subscribe_intercepts();
+    let proxy_service = state.proxy_service.clone();
+    // Subscribing before the snapshot is taken means nothing can be paused unnoticed in between.
+    let mut receiver = proxy_service.subscribe_intercepts();
+    let take_snapshot = move || InterceptEvent::Snapshot {
+        pending: proxy_service.list_pending_intercepts(),
+    };
 
     tauri::async_runtime::spawn(async move {
+        let mut next_event = take_snapshot();
         loop {
-            match receiver.recv().await {
-                Ok(event) => {
-                    if let Err(error) = channel.send(event) {
-                        tracing::debug!(error = %error, "intercept subscriber channel closed");
-                        break;
-                    }
-                }
+            if let Err(error) = channel.send(next_event) {
+                tracing::debug!(error = %error, "intercept subscriber channel closed");
+                break;
+            }
+            next_event = match receiver.recv().await {
+                Ok(event) => event,
                 Err(RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "intercept event subscriber lagged");
+                    take_snapshot()
                 }
                 Err(RecvError::Closed) => break,
-            }
+            };
         }
     });
 

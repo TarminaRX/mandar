@@ -164,7 +164,8 @@ fn build_upstream_request(request: RepeaterRequest) -> Result<UpstreamRequest, P
     })
 }
 
-fn find_host_override(url: &str, headers: &[HttpHeader]) -> Option<String> {
+/// The `Host` to send when it differs from the one the URL implies.
+pub(crate) fn find_host_override(url: &str, headers: &[HttpHeader]) -> Option<String> {
     let host_header = headers
         .iter()
         .find(|header| header.name.eq_ignore_ascii_case("host"))?;

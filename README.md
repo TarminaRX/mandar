@@ -17,8 +17,8 @@ Mandar is a local MITM proxy built for macOS. It pairs a headless Rust proxy eng
 
 | Surface | What it does |
 | --- | --- |
-| History | Virtualized SQLite-backed flow list that stays live at the top while holding your scroll position as you read. Decodes `gzip`, `deflate`, `br`, and `zstd` bodies on the fly, highlights payloads with Shiki inside CodeMirror 6, and supports session import and export. |
-| Intercept | Breakpoint requests or responses with ordered include/exclude rules. Edit method, URL, status, headers, or body in flight, forward and catch the matching response, or drop the connection cleanly. |
+| History | Virtualized SQLite-backed flow list that stays live at the top while holding your scroll position as you read. Live responses such as server-sent events pass straight through and fill in as they arrive. Decodes `gzip`, `deflate`, `br`, and `zstd` bodies on the fly, highlights payloads with Shiki inside CodeMirror 6, and supports session import and export. |
+| Intercept | Breakpoint requests or responses with ordered include/exclude rules. Responses follow the request rules unless they have rules of their own. Edit method, URL, status, headers, or body in flight, forward and catch the matching response, or drop the connection cleanly. |
 | Repeater | Send any captured flow into tabbed workspaces to edit and resend directly. Works even when the proxy listener is off, with request history and in-flight cancellation. |
 | Rules | Automate request and response rewrites using `exact`, `contains`, `glob`, or `regex` conditions. Mutate headers, query parameters, paths, bodies, RFC 6901 JSON pointers, and status codes, or return mock responses without touching upstream. Includes a built-in rule tester. |
 | WebSockets | Captures and displays text, binary, and close frames in chronological order alongside the original HTTP upgrade handshake. |

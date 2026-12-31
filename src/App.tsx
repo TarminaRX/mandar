@@ -18,11 +18,9 @@ import {
   type CaInfo,
   type FlowBatchEvent,
   type FlowDetail,
-  type FlowId,
   type FlowFilter,
   type FlowSummary,
   type IpcError,
-  type InterceptEvent,
   type PendingIntercept,
   type ProxyConfig,
   type ProxyStatus,
@@ -34,6 +32,11 @@ import {
   InterceptView,
 } from "./features/intercept/InterceptView";
 import { InterceptTitleSwitch } from "./features/intercept/InterceptTitleSwitch";
+import {
+  applyInterceptEvent,
+  removePending,
+  type PendingKey,
+} from "./features/intercept/pendingQueue";
 import { useInterceptSession } from "./features/intercept/useInterceptSession";
 import { FlowCount } from "./features/history/FlowCount";
 import {
@@ -61,7 +64,6 @@ import {
   type FlowSubscription,
 } from "./ipc/flows";
 import {
-  listPendingIntercepts,
   subscribeIntercepts,
   type InterceptSubscription,
 } from "./ipc/intercept";
@@ -170,18 +172,6 @@ function hasActiveFlowFilters(filter: FlowFilter): boolean {
   );
 }
 
-function upsertPendingIntercept(
-  pendingIntercepts: readonly PendingIntercept[],
-  nextPending: PendingIntercept,
-): PendingIntercept[] {
-  const withoutCurrent = pendingIntercepts.filter(
-    (pending) => pending.flowId !== nextPending.flowId,
-  );
-  return [...withoutCurrent, nextPending].sort(
-    (first, second) => first.flowId - second.flowId,
-  );
-}
-
 export function App(): ReactElement {
   const [activeView, setActiveView] = useState<WorkspaceView>("intercept");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -223,10 +213,8 @@ export function App(): ReactElement {
     repeater.getUnseenTabCount,
   );
 
-  const handleInterceptResolved = useCallback((flowId: FlowId): void => {
-    setPendingIntercepts((previous) =>
-      previous.filter((pending) => pending.flowId !== flowId),
-    );
+  const handleInterceptResolved = useCallback((resolvedKey: PendingKey): void => {
+    setPendingIntercepts((previous) => removePending(previous, resolvedKey));
   }, []);
 
   const interceptSession = useInterceptSession({
@@ -423,11 +411,10 @@ export function App(): ReactElement {
     let cancelled = false;
 
     async function hydrate(): Promise<void> {
-      const [statusResult, configResult, caResult, pendingResult] = await Promise.all([
+      const [statusResult, configResult, caResult] = await Promise.all([
         getProxyStatus(),
         getProxyConfig(),
         getCaInfo(),
-        listPendingIntercepts(),
       ]);
 
       if (cancelled) {
@@ -451,12 +438,6 @@ export function App(): ReactElement {
         setCaInfo(caResult.value);
       } else if (statusResult.ok && statusResult.value.caInfo !== null) {
         setCaInfo(statusResult.value.caInfo);
-      }
-
-      if (pendingResult.ok) {
-        setPendingIntercepts(pendingResult.value);
-      } else {
-        reportIpcError(pendingResult.error);
       }
     }
 
@@ -489,21 +470,10 @@ export function App(): ReactElement {
 
     let cancelled = false;
 
-    void subscribeIntercepts((event: InterceptEvent) => {
-      if (cancelled) {
-        return;
+    void subscribeIntercepts((event) => {
+      if (!cancelled) {
+        setPendingIntercepts((previous) => applyInterceptEvent(previous, event));
       }
-
-      if (event.kind === "queued") {
-        setPendingIntercepts((previous) =>
-          upsertPendingIntercept(previous, event.intercept),
-        );
-        return;
-      }
-
-      setPendingIntercepts((previous) =>
-        previous.filter((pending) => pending.flowId !== event.flowId),
-      );
     }).then((result) => {
       if (cancelled) {
         return;
@@ -554,7 +524,7 @@ export function App(): ReactElement {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
       const modifierPressed = event.metaKey || event.ctrlKey;
-      if (!modifierPressed || event.altKey) {
+      if (!modifierPressed || event.altKey || event.repeat) {
         return;
       }
 
@@ -583,14 +553,6 @@ export function App(): ReactElement {
       if (key.toLowerCase() === "i") {
         event.preventDefault();
         void handleSetIntercept(!interceptEnabledRef.current);
-        return;
-      }
-
-      if (key === "Enter") {
-        if (activeView === "intercept" && interceptSession.activePending !== null) {
-          event.preventDefault();
-          void interceptSession.forward();
-        }
         return;
       }
 
@@ -645,6 +607,7 @@ export function App(): ReactElement {
         flowHistory={flowHistory}
         filter={historyFilter}
         onFilterChange={setHistoryFilter}
+        onSessionImported={rulesWorkspace.reloadRules}
         onError={reportError}
         searchFocusSignal={searchFocusSignal}
         onSearchFocusHandled={handleSearchFocusHandled}

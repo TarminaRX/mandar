@@ -11,6 +11,7 @@ import type {
   FlowDetail,
   FlowMessageSnapshot,
   FlowSummary,
+  OriginalStartLine,
 } from "../../domain/types";
 import { hasWebSocketMessages, isWebSocketFlow } from "../../domain/webSocketMessages";
 import { WebSocketInspector } from "./WebSocketInspector";
@@ -25,10 +26,20 @@ export interface FlowInspectorProps {
 function buildMessagePair(
   kind: Direction,
   summary: FlowSummary,
+  originalStartLine: OriginalStartLine | null,
   originalSnapshot: FlowMessageSnapshot,
   modifiedSnapshot: FlowMessageSnapshot | null,
 ): { readonly original: InspectorMessage; readonly modified: InspectorMessage | null } {
-  const original = buildInspectorMessageFromSnapshot(kind, summary, originalSnapshot);
+  const finalStartLine = buildInspectorMessageFromSnapshot(kind, summary, originalSnapshot);
+  const original: InspectorMessage =
+    originalStartLine === null || modifiedSnapshot === null
+      ? finalStartLine
+      : {
+          ...finalStartLine,
+          method: kind === "request" ? originalStartLine.method : null,
+          url: kind === "request" ? originalStartLine.url : null,
+          status: kind === "response" ? originalStartLine.status : null,
+        };
   const modified =
     modifiedSnapshot === null
       ? null
@@ -46,6 +57,7 @@ export const FlowInspector = memo(function FlowInspector({
   const requestPair = buildMessagePair(
     "request",
     detail.summary,
+    detail.originalStartLine,
     detail.requestOriginal,
     detail.requestModified,
   );
@@ -57,6 +69,7 @@ export const FlowInspector = memo(function FlowInspector({
       : buildMessagePair(
           "response",
           detail.summary,
+          detail.originalStartLine,
           responseOriginalSnapshot,
           detail.responseModified,
         );
@@ -77,6 +90,7 @@ export const FlowInspector = memo(function FlowInspector({
       <HttpMessageInspector
         kind="response"
         message={responsePair.modified ?? responsePair.original}
+        messageKey={detail.summary.id}
         originalMessage={responsePair.modified !== null ? responsePair.original : null}
         modifiedMessage={responsePair.modified}
         mimeType={detail.summary.mimeType}
@@ -97,6 +111,7 @@ export const FlowInspector = memo(function FlowInspector({
         <HttpMessageInspector
           kind="request"
           message={requestPair.modified ?? requestPair.original}
+          messageKey={detail.summary.id}
           originalMessage={requestPair.modified !== null ? requestPair.original : null}
           modifiedMessage={requestPair.modified}
           byteSize={

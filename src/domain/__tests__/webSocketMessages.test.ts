@@ -51,6 +51,7 @@ describe("WebSocket flows", () => {
         isBinary: false,
         sizeBytes: 0,
       },
+      originalStartLine: null,
       requestModified: null,
       responseOriginal: null,
       responseModified: null,

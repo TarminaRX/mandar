@@ -49,17 +49,34 @@ const REQUEST_START_LINE_PATTERN = /^([A-Z][A-Z0-9_-]*) (\S+) (HTTP\/[\d.]+)$/;
 const RESPONSE_START_LINE_PATTERN = /^(HTTP\/[\d.]+) (\d{3})(?: (.*))?$/;
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
-function extractRequestTarget(url: string): string {
-  if (url.startsWith("/")) {
+/** Reads the text itself, because `URL` would rewrite a path such as /a/../b. */
+export function extractRequestTarget(url: string): string {
+  const target = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^#]*)/i.exec(url)?.[1];
+  if (target === undefined) {
     return url;
+  }
+  return target.startsWith("/") ? target : `/${target}`;
+}
+
+/** The editor only keeps `\n` line breaks. */
+export function withEditorLineBreaks(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+export function restoreLineBreaks(
+  editedText: string,
+  capturedText: string,
+  headers: readonly HttpHeader[],
+): string {
+  const editorText = withEditorLineBreaks(editedText);
+  if (editorText === withEditorLineBreaks(capturedText)) {
+    return capturedText;
   }
 
-  try {
-    const parsedUrl = new URL(url);
-    return `${parsedUrl.pathname}${parsedUrl.search}`;
-  } catch {
-    return url;
-  }
+  // Multipart parts end in \r\n, and servers reject them without it.
+  const contentType = findHeaderValue(headers, "content-type")?.toLowerCase() ?? "";
+  const usesCrlf = capturedText.includes("\r\n") || contentType.startsWith("multipart/");
+  return usesCrlf ? editorText.replace(/\n/g, "\r\n") : editorText;
 }
 
 function serializeHeaders(headers: readonly HttpHeader[]): string[] {
@@ -242,13 +259,85 @@ function extractMediaType(contentType: string | null): string | null {
   return primary;
 }
 
+const JSON_WHITESPACE: ReadonlySet<string> = new Set([" ", "\n", "\r", "\t"]);
+
+function findJsonStringEnd(json: string, openingQuote: number): number {
+  let index = openingQuote + 1;
+  while (index < json.length && json[index] !== '"') {
+    index += json[index] === "\\" ? 2 : 1;
+  }
+  return index + 1;
+}
+
+/** Only moves whitespace, because rebuilding parsed values would round large numbers. */
+function indentJson(validJson: string): string {
+  const pieces: string[] = [];
+  let depth = 0;
+  let isAfterOpening = false;
+  let index = 0;
+
+  function startLine(): void {
+    pieces.push("\n", "  ".repeat(depth));
+  }
+
+  while (index < validJson.length) {
+    const character = validJson[index] ?? "";
+    if (JSON_WHITESPACE.has(character)) {
+      index += 1;
+      continue;
+    }
+
+    const isClosing = character === "}" || character === "]";
+    if (isClosing) {
+      depth -= 1;
+    }
+    if (isClosing !== isAfterOpening) {
+      startLine();
+    }
+    isAfterOpening = false;
+
+    if (character === '"') {
+      const stringEnd = findJsonStringEnd(validJson, index);
+      pieces.push(validJson.slice(index, stringEnd));
+      index = stringEnd;
+      continue;
+    }
+
+    pieces.push(character);
+    index += 1;
+    if (character === "{" || character === "[") {
+      depth += 1;
+      isAfterOpening = true;
+    } else if (character === ",") {
+      startLine();
+    } else if (character === ":") {
+      pieces.push(" ");
+    }
+  }
+
+  return pieces.join("");
+}
+
 function prettyFormatJson(bodyText: string): string {
   try {
-    const parsed: unknown = JSON.parse(bodyText);
-    return JSON.stringify(parsed, null, 2);
+    JSON.parse(bodyText);
   } catch {
     return bodyText;
   }
+  return indentJson(bodyText);
+}
+
+function isJsonMediaType(mediaType: string | null): boolean {
+  return (
+    mediaType === "application/json" ||
+    mediaType === "text/json" ||
+    (mediaType !== null && mediaType.endsWith("+json"))
+  );
+}
+
+/** Other formats change meaning when reformatted, so their pretty version is only for reading. */
+export function isSafeToSendPretty(contentType: string | null): boolean {
+  return isJsonMediaType(extractMediaType(contentType));
 }
 
 const VOID_HTML_TAGS = new Set([
@@ -332,7 +421,7 @@ export function prettyFormatBody(bodyText: string, contentType: string | null): 
   const mediaType = extractMediaType(contentType);
   const trimmed = bodyText.trim();
 
-  if (mediaType === "application/json" || mediaType === "text/json" || mediaType === "application/problem+json") {
+  if (isJsonMediaType(mediaType)) {
     return prettyFormatJson(bodyText);
   }
 
@@ -348,10 +437,6 @@ export function prettyFormatBody(bodyText: string, contentType: string | null): 
 
   if (mediaType === "application/x-www-form-urlencoded") {
     return prettyFormatFormUrlEncoded(bodyText);
-  }
-
-  if (mediaType !== null && mediaType.endsWith("+json")) {
-    return prettyFormatJson(bodyText);
   }
 
   if (mediaType !== null && (mediaType.endsWith("+xml") || mediaType === "image/svg+xml")) {
@@ -439,12 +524,15 @@ function quoteShellArgument(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
+/** Repeats the request the server received, after any rule or manual edit. */
 export function formatCurlCommand(detail: FlowDetail): string {
   const summary = detail.summary;
-  const requestSnapshot = detail.requestOriginal;
+  const requestSnapshot = detail.requestModified ?? detail.requestOriginal;
   const requestBodyText = resolveSnapshotBodyText(requestSnapshot);
   const flowUrl = formatFlowUrl(summary);
-  const commandParts: string[] = ["curl", "-X", summary.method.toUpperCase()];
+  const method = summary.method.toUpperCase();
+  // With -X HEAD, curl waits for a body that never comes.
+  const commandParts: string[] = method === "HEAD" ? ["curl", "--head"] : ["curl", "-X", method];
   if (isWebSocketFlow(summary)) {
     // Not every curl build knows ws:// addresses, and the upgrade only exists in HTTP/1.1.
     commandParts.push("--http1.1", quoteShellArgument(flowUrl.replace(/^ws/, "http")));

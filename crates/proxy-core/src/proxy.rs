@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use http::header::{self, HeaderName, HeaderValue};
 use http::request::Parts;
 use http::uri::Uri;
-use http::{Method, Request, Response, StatusCode, Version};
+use http::{HeaderMap, Method, Request, Response, StatusCode, Version};
 use http_body_util::BodyExt;
 use hudsucker::{Body, HttpContext, HttpHandler, RequestOrResponse};
 use tokio::net::TcpListener;
@@ -18,8 +18,9 @@ use tokio_util::task::TaskTracker;
 use crate::ca::{CaAuthority, CaExportFormat};
 use crate::error::ProxyError;
 use crate::intercept::InterceptQueue;
+use crate::live_stream::{is_live_stream, pass_through, pass_through_and_record};
 use crate::pipeline::{run_storage_blocking, FlowBatcher, FlowContext, Pipeline, RequestOutcome};
-use crate::repeater::Repeater;
+use crate::repeater::{find_host_override, Repeater};
 use crate::rules;
 use crate::storage::Storage;
 use crate::types::{
@@ -39,6 +40,8 @@ use crate::websocket::{run_websocket_tunnel, WebSocketRecorder};
 const FLOW_BATCH_INTERVAL_MS: u64 = 50;
 const FLOW_BATCH_CHANNEL_CAPACITY: usize = 256;
 const INTERCEPT_EVENT_CHANNEL_CAPACITY: usize = 256;
+// Long enough for released requests to finish, short enough that quitting never seems stuck.
+const STOP_GRACE_PERIOD: Duration = Duration::from_secs(3);
 const MAGIC_CERT_HOST: &str = "mandar.local";
 const MAGIC_CERT_PATH: &str = "/cert";
 const MAGIC_CERT_PEM_PATH: &str = "/cert.pem";
@@ -57,6 +60,9 @@ struct ProxyServiceInner {
     ca: RwLock<CaAuthority>,
     pipeline: Pipeline,
     runtime: Mutex<ProxyRuntime>,
+    active_session: ActiveSession,
+    lifecycle: tokio::sync::Mutex<()>,
+    config_updates: tokio::sync::Mutex<()>,
     repeater: Repeater,
     flusher_shutdown: CancellationToken,
     flusher_started: AtomicBool,
@@ -65,8 +71,6 @@ struct ProxyServiceInner {
 #[derive(Default)]
 struct ProxyRuntime {
     task: Option<JoinHandle<()>>,
-    shutdown_token: Option<CancellationToken>,
-    websocket_tunnels: TaskTracker,
     bound_host: Option<String>,
     bound_port: Option<u16>,
 }
@@ -79,17 +83,16 @@ impl Drop for ProxyServiceInner {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let shutdown_token = runtime.shutdown_token.take();
         let task = runtime.task.take();
         drop(runtime);
 
-        if let Some(token) = shutdown_token {
-            token.cancel();
+        if let Some(session) = self.active_session.replace(None) {
+            session.shutdown_token.cancel();
         }
         if let Some(task) = task {
             task.abort();
         }
-        self.pipeline.intercept_queue().forward_all_pending();
+        self.pipeline.intercept_queue().close();
     }
 }
 
@@ -130,6 +133,9 @@ impl ProxyService {
                 ca: RwLock::new(ca),
                 pipeline,
                 runtime: Mutex::new(ProxyRuntime::default()),
+                active_session: ActiveSession::default(),
+                lifecycle: tokio::sync::Mutex::new(()),
+                config_updates: tokio::sync::Mutex::new(()),
                 repeater: Repeater::default(),
                 flusher_shutdown: CancellationToken::new(),
                 flusher_started: AtomicBool::new(false),
@@ -222,6 +228,11 @@ impl ProxyService {
     }
 
     pub async fn update_config(&self, config: ProxyConfig) -> Result<ProxyConfig, ProxyError> {
+        let _config_update = self.inner.config_updates.lock().await;
+        self.apply_config(config).await
+    }
+
+    async fn apply_config(&self, config: ProxyConfig) -> Result<ProxyConfig, ProxyError> {
         validate_service_config(&config)?;
         if config.impersonation.enabled && available_impersonation_profiles().is_empty() {
             return Err(ProxyError::Validation(
@@ -244,16 +255,30 @@ impl ProxyService {
 
         if listener_changed && self.status().running {
             self.stop().await?;
-            self.start().await?;
+            if let Err(error) = self.start().await {
+                self.return_to_config(previous).await;
+                return Err(error);
+            }
         }
 
         Ok(config)
     }
 
+    async fn return_to_config(&self, previous: ProxyConfig) {
+        self.inner.pipeline.write_config(previous.clone());
+        if let Err(error) = self.persist_config(&previous).await {
+            tracing::warn!(error = %error, "failed to save the previous settings");
+        }
+        if let Err(error) = self.start().await {
+            tracing::warn!(error = %error, "failed to restart with the previous settings");
+        }
+    }
+
     pub async fn set_intercept_enabled(&self, enabled: bool) -> Result<ProxyConfig, ProxyError> {
+        let _config_update = self.inner.config_updates.lock().await;
         let mut config = self.inner.pipeline.read_config();
         config.intercept_enabled = enabled;
-        self.update_config(config).await
+        self.apply_config(config).await
     }
 
     pub fn ca_info(&self) -> CaInfo {
@@ -360,13 +385,18 @@ impl ProxyService {
     }
 
     pub async fn import_session(&self, src: &Path) -> Result<(), ProxyError> {
+        let _config_update = self.inner.config_updates.lock().await;
         let src_path = src.to_path_buf();
         let pipeline = self.inner.pipeline.clone();
         self.run_storage_task(move |storage| {
             storage.import_session(&src_path)?;
             pipeline.skip_stored_flow_ids(&storage)
         })
-        .await
+        .await?;
+
+        // The file replaced the stored settings, which would silently take over at the next launch.
+        self.persist_config(&self.inner.pipeline.read_config())
+            .await
     }
 
     pub async fn list_intercept_rules(&self) -> Result<Vec<InterceptRule>, ProxyError> {
@@ -450,6 +480,7 @@ impl ProxyService {
     }
 
     pub async fn start(&self) -> Result<ProxyStatus, ProxyError> {
+        let _lifecycle_change = self.inner.lifecycle.lock().await;
         self.ensure_flusher_started();
         let already_running = {
             let mut runtime = self.lock_runtime();
@@ -461,7 +492,6 @@ impl ProxyService {
                 true
             } else {
                 runtime.task = None;
-                runtime.shutdown_token = None;
                 false
             }
         };
@@ -490,17 +520,18 @@ impl ProxyService {
         let upstream = UpstreamTransport::new(connector.clone(), &config)?;
         let ca = self.current_ca();
 
-        let shutdown_token = CancellationToken::new();
-        let websocket_tunnels = TaskTracker::new();
-        let handler = ProxyHandler {
-            pipeline: self.inner.pipeline.clone(),
+        let session = ProxySession {
             ca: ca.clone(),
             upstream,
-            shutdown_token: shutdown_token.clone(),
-            websocket_tunnels: websocket_tunnels.clone(),
+            shutdown_token: CancellationToken::new(),
+            background_tasks: TaskTracker::new(),
+        };
+        let handler = ProxyHandler {
+            pipeline: self.inner.pipeline.clone(),
+            active_session: self.inner.active_session.clone(),
         };
 
-        let shutdown_token_for_proxy = shutdown_token.clone();
+        let shutdown_token_for_proxy = session.shutdown_token.clone();
 
         let proxy = hudsucker::Proxy::builder()
             .with_listener(listener)
@@ -513,6 +544,9 @@ impl ProxyService {
             .build()
             .map_err(|error| ProxyError::Proxy(format!("failed to build proxy: {error}")))?;
 
+        self.inner.pipeline.intercept_queue().reopen();
+        self.inner.active_session.replace(Some(session));
+
         let task = tokio::spawn(async move {
             if let Err(error) = proxy.start().await {
                 tracing::error!(error = %error, "proxy server stopped with error");
@@ -522,8 +556,6 @@ impl ProxyService {
         {
             let mut runtime = self.lock_runtime();
             runtime.task = Some(task);
-            runtime.shutdown_token = Some(shutdown_token);
-            runtime.websocket_tunnels = websocket_tunnels;
             runtime.bound_host = Some(config.listen_host.clone());
             runtime.bound_port = Some(bound_port);
         }
@@ -532,31 +564,24 @@ impl ProxyService {
     }
 
     pub async fn stop(&self) -> Result<ProxyStatus, ProxyError> {
-        let (task, shutdown_token, websocket_tunnels) = {
-            let mut runtime = self.lock_runtime();
-            let task = runtime.task.take();
-            let shutdown_token = runtime.shutdown_token.take();
-            (task, shutdown_token, runtime.websocket_tunnels.clone())
-        };
+        let _lifecycle_change = self.inner.lifecycle.lock().await;
+        let task = self.lock_runtime().task.take();
+        let session = self.inner.active_session.replace(None);
 
-        if let Some(token) = shutdown_token {
-            token.cancel();
+        if let Some(session) = &session {
+            session.shutdown_token.cancel();
         }
-        self.inner.pipeline.intercept_queue().forward_all_pending();
+        self.inner.pipeline.intercept_queue().close();
 
         if let Some(task) = task {
-            match task.await {
-                Ok(()) => {}
-                Err(error) if error.is_cancelled() => {}
-                Err(error) => {
-                    tracing::warn!(error = %error, "proxy task join failed");
-                }
-            }
+            wait_for_proxy_task(task).await;
         }
 
-        // Closing tunnels still save their last messages.
-        websocket_tunnels.close();
-        websocket_tunnels.wait().await;
+        // Closing tunnels and live responses still save what they received last.
+        if let Some(session) = session {
+            session.background_tasks.close();
+            session.background_tasks.wait().await;
+        }
 
         Ok(self.status())
     }
@@ -595,13 +620,60 @@ impl ProxyService {
     }
 }
 
+async fn wait_for_proxy_task(mut task: JoinHandle<()>) {
+    let join_result = match tokio::time::timeout(STOP_GRACE_PERIOD, &mut task).await {
+        Ok(join_result) => join_result,
+        Err(_) => {
+            // Some server is still answering. Aborting only closes the listener, not that request.
+            task.abort();
+            task.await
+        }
+    };
+
+    if let Err(error) = join_result {
+        if !error.is_cancelled() {
+            tracing::warn!(error = %error, "proxy task join failed");
+        }
+    }
+}
+
 #[derive(Clone)]
-struct ProxyHandler {
-    pipeline: Pipeline,
+struct ProxySession {
     ca: CaAuthority,
     upstream: UpstreamTransport,
     shutdown_token: CancellationToken,
-    websocket_tunnels: TaskTracker,
+    /// WebSocket tunnels and live response recorders.
+    background_tasks: TaskTracker,
+}
+
+/// Empty while the proxy is off. HTTPS tunnels outlive the listener that opened them, so every
+/// request looks up the current session instead of keeping the one it started with.
+#[derive(Clone, Default)]
+struct ActiveSession {
+    current: Arc<RwLock<Option<ProxySession>>>,
+}
+
+impl ActiveSession {
+    fn get(&self) -> Option<ProxySession> {
+        match self.current.read() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    fn replace(&self, session: Option<ProxySession>) -> Option<ProxySession> {
+        let mut current = match self.current.write() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        std::mem::replace(&mut *current, session)
+    }
+}
+
+#[derive(Clone)]
+struct ProxyHandler {
+    pipeline: Pipeline,
+    active_session: ActiveSession,
 }
 
 enum ProxyDecision {
@@ -623,30 +695,33 @@ impl ProxyHandler {
         ctx: &HttpContext,
         req: Request<Body>,
     ) -> Result<ProxyDecision, ProxyError> {
+        let Some(session) = self.active_session.get() else {
+            return Ok(ProxyDecision::Respond(build_proxy_off_response()));
+        };
         if req.method() == Method::CONNECT {
             return Ok(ProxyDecision::Forward(req));
         }
 
         let is_recorded = self.should_intercept(ctx, &req).await;
         if is_websocket_upgrade(&req) {
-            let response = self.relay_websocket(req, is_recorded).await;
+            let response = self.relay_websocket(&session, req, is_recorded).await;
             return Ok(ProxyDecision::Respond(response));
         }
         if !is_recorded {
-            let response = self.forward_raw(req).await?;
+            let response = forward_raw(&session, req).await?;
             return Ok(ProxyDecision::Respond(response));
         }
 
         let (parts, incoming_body) = req.into_parts();
         let method = parts.method.to_string();
 
-        if let Some(response) = magic_cert_response(&self.ca, &method, &parts.uri) {
+        if let Some(response) = magic_cert_response(&session.ca, &method, &parts.uri) {
             return Ok(ProxyDecision::Respond(response));
         }
 
         let url = request_url(&parts, "http")?;
         let protocol = protocol_label(parts.version);
-        let headers = headers_from_http(&parts.headers);
+        let headers = join_cookie_headers(headers_from_http(&parts.headers));
         let body = match incoming_body.collect().await {
             Ok(collected) => collected.to_bytes().to_vec(),
             Err(error) => {
@@ -659,6 +734,7 @@ impl ProxyHandler {
 
         let started_instant = Instant::now();
         let flow_id = FlowId(self.pipeline.next_flow_id());
+        let client_method = method.clone();
         let outcome = match self
             .pipeline
             .begin_request(flow_id, method, url, protocol, headers, body)
@@ -688,8 +764,12 @@ impl ProxyHandler {
         if let Some(mock) = mock_response {
             let response_headers = mock.headers;
             let response_body = mock.body.into_bytes();
-            let response =
-                build_response(mock.status, response_headers.clone(), response_body.clone());
+            let response = build_response(
+                &client_method,
+                mock.status,
+                response_headers.clone(),
+                response_body.clone(),
+            );
             let total_ms = elapsed_ms_u64(started_instant);
 
             if let Err(error) = self
@@ -721,14 +801,20 @@ impl ProxyHandler {
             return Ok(ProxyDecision::Respond(build_text_response(502, "")));
         }
 
+        let host_override = find_edited_host(
+            &context.request_original.headers,
+            &final_headers,
+            &final_url,
+        );
         let upstream_request = UpstreamRequest {
             method: final_method,
             url: final_url,
             headers: final_headers,
-            host_override: None,
+            host_override,
             body: final_body,
         };
-        let upstream_response = match self.upstream.send(upstream_request).await {
+        let expects_body = upstream_request.method != Method::HEAD.as_str();
+        let upstream_response = match session.upstream.send(upstream_request).await {
             Ok(response) => response,
             Err(error) => {
                 let message = upstream_error_message(error);
@@ -740,6 +826,13 @@ impl ProxyHandler {
         };
 
         let ttfb_ms = elapsed_ms_u64(started_instant);
+        if expects_body && is_live_stream(&upstream_response.headers) {
+            let response = self
+                .relay_live_response(&session, context, upstream_response, started_instant)
+                .await;
+            return Ok(ProxyDecision::Respond(response));
+        }
+
         let upstream_status = upstream_response.status;
         let upstream_headers = upstream_response.headers;
         let upstream_body = match upstream_response.body.collect().await {
@@ -786,6 +879,7 @@ impl ProxyHandler {
         }
 
         let response = build_response(
+            &client_method,
             response_outcome.status,
             response_outcome.headers,
             response_outcome.body,
@@ -793,7 +887,67 @@ impl ProxyHandler {
         Ok(ProxyDecision::Respond(response))
     }
 
-    async fn relay_websocket(&self, mut req: Request<Body>, is_recorded: bool) -> Response<Body> {
+    async fn relay_live_response(
+        &self,
+        session: &ProxySession,
+        mut context: FlowContext,
+        upstream_response: UpstreamResponse,
+        started_instant: Instant,
+    ) -> Response<Body> {
+        let ttfb_ms = elapsed_ms_u64(started_instant);
+        let begun_response = self
+            .pipeline
+            .begin_live_response(
+                &mut context,
+                upstream_response.status,
+                upstream_response.headers,
+                ttfb_ms,
+            )
+            .await;
+        let (status, headers) = match begun_response {
+            Ok(response_head) => response_head,
+            Err(error) => {
+                let message = format!("response pipeline failed: {error}");
+                return self
+                    .complete_error_response(context, message, started_instant)
+                    .await;
+            }
+        };
+
+        let shutdown_token = session.shutdown_token.clone();
+        let body = match self.pipeline.open_live_flow(context).await {
+            Ok(flow) => {
+                let (body, recorder) = pass_through_and_record(
+                    upstream_response.body,
+                    shutdown_token,
+                    self.pipeline.clone(),
+                    flow,
+                    started_instant,
+                );
+                session.background_tasks.spawn(recorder.record());
+                body
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, "failed to persist live response");
+                pass_through(upstream_response.body, shutdown_token)
+            }
+        };
+
+        let mut response = Response::new(body);
+        *response.status_mut() = status_code_from_u16(status);
+        append_response_headers(response.headers_mut(), headers, |name| {
+            name.eq_ignore_ascii_case("transfer-encoding")
+                || name.eq_ignore_ascii_case("content-length")
+        });
+        response
+    }
+
+    async fn relay_websocket(
+        &self,
+        session: &ProxySession,
+        mut req: Request<Body>,
+        is_recorded: bool,
+    ) -> Response<Body> {
         let started_instant = Instant::now();
         let client_upgrade = hyper::upgrade::on(&mut req);
         let (parts, _) = req.into_parts();
@@ -809,7 +963,7 @@ impl ProxyHandler {
             None
         };
 
-        let websocket_response = self
+        let websocket_response = session
             .upstream
             .open_websocket(UpstreamRequest {
                 method: parts.method.to_string(),
@@ -832,11 +986,11 @@ impl ProxyHandler {
                     }
                     None => None,
                 };
-                self.websocket_tunnels.spawn(run_websocket_tunnel(
+                session.background_tasks.spawn(run_websocket_tunnel(
                     client_upgrade,
                     connection,
                     recorder,
-                    self.shutdown_token.clone(),
+                    session.shutdown_token.clone(),
                 ));
                 build_websocket_accepted_response(headers)
             }
@@ -926,7 +1080,7 @@ impl ProxyHandler {
                 tracing::warn!(error = %error, "failed to persist refused WebSocket flow");
             }
         }
-        build_response(refusal.status, refusal.headers, body)
+        build_response("GET", refusal.status, refusal.headers, body)
     }
 
     async fn websocket_error_response(
@@ -944,7 +1098,7 @@ impl ProxyHandler {
             }
             None => {
                 let (status, headers, body) = error_response_parts(&message);
-                build_response(status, headers, body)
+                build_response("GET", status, headers, body)
             }
         }
     }
@@ -958,7 +1112,12 @@ impl ProxyHandler {
         let total_ms = elapsed_ms_u64(started_instant);
         let (status, headers, body) = error_response_parts(&error_message);
 
-        let response = build_response(status, headers.clone(), body.clone());
+        let response = build_response(
+            &context.original_start_line.method,
+            status,
+            headers.clone(),
+            body.clone(),
+        );
         if let Err(error) = self
             .pipeline
             .complete_error_flow(context, status, headers, body, error_message, total_ms)
@@ -969,47 +1128,47 @@ impl ProxyHandler {
 
         response
     }
+}
 
-    async fn forward_raw(&self, req: Request<Body>) -> Result<Response<Body>, ProxyError> {
-        let (parts, incoming_body) = req.into_parts();
-        let url = request_url(&parts, "http")?;
-        let headers = headers_from_http(&parts.headers);
-        let body = incoming_body
-            .collect()
-            .await
-            .map_err(|error| {
-                ProxyError::Proxy(format!("failed to read passthrough request body: {error}"))
-            })?
-            .to_bytes()
-            .to_vec();
+/// Bypassed hosts are not recorded, so their responses pass through as they arrive.
+async fn forward_raw(
+    session: &ProxySession,
+    req: Request<Body>,
+) -> Result<Response<Body>, ProxyError> {
+    let (parts, incoming_body) = req.into_parts();
+    let url = request_url(&parts, "http")?;
+    let headers = join_cookie_headers(headers_from_http(&parts.headers));
+    let body = incoming_body
+        .collect()
+        .await
+        .map_err(|error| {
+            ProxyError::Proxy(format!("failed to read passthrough request body: {error}"))
+        })?
+        .to_bytes()
+        .to_vec();
 
-        let upstream_response = self
-            .upstream
-            .send(UpstreamRequest {
-                method: parts.method.to_string(),
-                url,
-                headers,
-                host_override: None,
-                body,
-            })
-            .await?;
+    let upstream_response = session
+        .upstream
+        .send(UpstreamRequest {
+            method: parts.method.to_string(),
+            url,
+            headers,
+            host_override: None,
+            body,
+        })
+        .await?;
 
-        let response_body = upstream_response
-            .body
-            .collect()
-            .await
-            .map_err(|error| {
-                ProxyError::Proxy(format!("failed to read upstream response body: {error}"))
-            })?
-            .to_bytes()
-            .to_vec();
-
-        Ok(build_response(
-            upstream_response.status,
-            upstream_response.headers,
-            response_body,
-        ))
-    }
+    let body = if is_live_stream(&upstream_response.headers) {
+        pass_through(upstream_response.body, session.shutdown_token.clone())
+    } else {
+        upstream_response.body
+    };
+    let mut response = Response::new(body);
+    *response.status_mut() = status_code_from_u16(upstream_response.status);
+    append_response_headers(response.headers_mut(), upstream_response.headers, |name| {
+        name.eq_ignore_ascii_case("transfer-encoding")
+    });
+    Ok(response)
 }
 
 impl HttpHandler for ProxyHandler {
@@ -1215,17 +1374,62 @@ fn host_matches_passthrough(host: &str, passthrough_patterns: &[String]) -> bool
     false
 }
 
+fn build_proxy_off_response() -> Response<Body> {
+    let mut response = build_text_response(503, "Mandar's proxy is off\n");
+    response
+        .headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
+}
+
+/// HTTP/2 clients may split their cookies over several headers, but HTTP/1.1 servers read only one.
+fn join_cookie_headers(headers: Vec<HttpHeader>) -> Vec<HttpHeader> {
+    let mut joined_headers: Vec<HttpHeader> = Vec::with_capacity(headers.len());
+    for header in headers {
+        let is_cookie = header.name.eq_ignore_ascii_case("cookie");
+        let earlier_cookie = joined_headers
+            .iter_mut()
+            .find(|earlier| is_cookie && earlier.name.eq_ignore_ascii_case("cookie"));
+        match earlier_cookie {
+            Some(cookie) => {
+                cookie.value.push_str("; ");
+                cookie.value.push_str(&header.value);
+            }
+            None => joined_headers.push(header),
+        }
+    }
+    joined_headers
+}
+
+// A client's own `Host` may name the proxy, so only one that a rule or the user changed counts.
+fn find_edited_host(
+    original_headers: &[HttpHeader],
+    final_headers: &[HttpHeader],
+    url: &str,
+) -> Option<String> {
+    let find_host = |headers: &[HttpHeader]| {
+        headers
+            .iter()
+            .find(|header| header.name.eq_ignore_ascii_case("host"))
+            .map(|header| header.value.clone())
+    };
+    if find_host(original_headers) == find_host(final_headers) {
+        return None;
+    }
+    find_host_override(url, final_headers)
+}
+
 fn status_code_from_u16(status: u16) -> StatusCode {
     StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY)
 }
 
-fn build_response(status: u16, headers: Vec<HttpHeader>, body: Vec<u8>) -> Response<Body> {
-    let mut builder = Response::builder().status(status_code_from_u16(status));
-
+fn append_response_headers(
+    response_headers: &mut HeaderMap,
+    headers: Vec<HttpHeader>,
+    is_skipped: impl Fn(&str) -> bool,
+) {
     for header in headers {
-        if header.name.eq_ignore_ascii_case("content-length")
-            || header.name.eq_ignore_ascii_case("transfer-encoding")
-        {
+        if is_skipped(&header.name) {
             continue;
         }
 
@@ -1235,14 +1439,33 @@ fn build_response(status: u16, headers: Vec<HttpHeader>, body: Vec<u8>) -> Respo
         let Ok(header_value) = HeaderValue::from_bytes(header.value.as_bytes()) else {
             continue;
         };
-
-        builder = builder.header(header_name, header_value);
+        response_headers.append(header_name, header_value);
     }
+}
 
-    builder = builder.header(header::CONTENT_LENGTH, body.len().to_string());
-    builder
-        .body(Body::from(body))
-        .unwrap_or_else(|_| Response::new(Body::empty()))
+fn build_response(
+    client_method: &str,
+    status: u16,
+    headers: Vec<HttpHeader>,
+    body: Vec<u8>,
+) -> Response<Body> {
+    // These answers carry no body, and their length describes the one a GET would have returned.
+    let describes_absent_body =
+        body.is_empty() && (client_method == Method::HEAD.as_str() || status == 304);
+
+    let content_length = HeaderValue::from(body.len());
+    let mut response = Response::new(Body::from(body));
+    *response.status_mut() = status_code_from_u16(status);
+    append_response_headers(response.headers_mut(), headers, |name| {
+        name.eq_ignore_ascii_case("transfer-encoding")
+            || (name.eq_ignore_ascii_case("content-length") && !describes_absent_body)
+    });
+    if !describes_absent_body && status != 204 {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_LENGTH, content_length);
+    }
+    response
 }
 
 fn build_text_response(status: u16, message: &str) -> Response<Body> {

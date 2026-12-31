@@ -94,6 +94,12 @@ const WEBSOCKET_CONTEXT_MENU_ITEMS = FLOW_CONTEXT_MENU_ITEMS.filter(
   (item) => !HTTP_ONLY_MENU_ITEM_IDS.has(item.id),
 );
 
+/** Null unless the response is still arriving. WebSockets load their messages on their own. */
+function readLiveBytes(flow: FlowSummary | undefined): number | null {
+  const isStillArriving = flow !== undefined && flow.totalMs === null && !isWebSocketFlow(flow);
+  return isStillArriving ? flow.responseBytes : null;
+}
+
 export function HistoryView({
   flowHistory,
   hasActiveFilters,
@@ -105,7 +111,8 @@ export function HistoryView({
   const [selectedFlowId, setSelectedFlowId] = useState<FlowId | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
-  const detailState = useFlowDetail(selectedFlowId, onError);
+  const selectedFlow = selectedFlowId === null ? undefined : findFlow(flows, selectedFlowId);
+  const detailState = useFlowDetail(selectedFlowId, readLiveBytes(selectedFlow), onError);
 
   useEffect(() => {
     if (selectedFlowId === null) {
@@ -151,7 +158,6 @@ export function HistoryView({
     [onError, onSendToRepeater],
   );
 
-  const selectedFlow = selectedFlowId === null ? undefined : findFlow(flows, selectedFlowId);
   const repeatableFlowId =
     selectedFlow === undefined || isWebSocketFlow(selectedFlow) ? null : selectedFlow.id;
 

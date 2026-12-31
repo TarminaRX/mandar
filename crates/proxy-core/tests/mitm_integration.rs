@@ -15,9 +15,10 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use proxy_core::{
     CaExportFormat, Combinator, Condition, ConditionField, Direction, FlowDetail, FlowQuery,
-    FlowSummary, HttpHeader, ImpersonationConfig, InterceptDecision, InterceptEvent, JsonPatchOp,
-    MatchMode, PendingIntercept, ProxyConfig, ProxyError, ProxyService, RepeaterBody,
-    RepeaterRequest, RepeaterSendId, RewriteAction, RewriteRule, RuleId, Storage, WebSocketSender,
+    FlowSummary, HttpHeader, ImpersonationConfig, InterceptDecision, InterceptEvent, InterceptRule,
+    JsonPatchOp, MatchMode, PendingIntercept, ProxyConfig, ProxyError, ProxyService, RepeaterBody,
+    RepeaterRequest, RepeaterSendId, RewriteAction, RewriteRule, RuleActionMode, RuleId, Storage,
+    WebSocketSender,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -908,6 +909,15 @@ async fn manual_request_intercept_forward_modified_and_drop() {
     assert!(modified_flow.summary.manual_modified);
     assert!(!modified_flow.summary.auto_modified);
     assert_eq!(modified_flow.summary.status, Some(200));
+    let original_start_line = modified_flow
+        .original_start_line
+        .as_ref()
+        .expect("original start line");
+    assert_eq!(original_start_line.method, "POST");
+    assert_eq!(
+        original_start_line.url,
+        format!("http://{upstream_addr}/original")
+    );
     let modified_request = modified_flow
         .request_modified
         .as_ref()
@@ -2027,4 +2037,736 @@ async fn repeater_explains_why_a_connection_failed() {
         error.to_string().contains("refused"),
         "unhelpful error: {error}"
     );
+}
+
+async fn wait_until_nothing_is_paused(proxy: &ProxyService) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while !proxy.list_pending_intercepts().is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "still paused: {:?}",
+            proxy.list_pending_intercepts()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn unedited_forward_and_intercept_response(pending: &PendingIntercept) -> InterceptDecision {
+    InterceptDecision::ForwardAndInterceptResponse {
+        method: None,
+        url: None,
+        headers: pending.headers.clone(),
+        body_text: None,
+        body_base64: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_paused_request_leaves_the_queue_when_its_client_disconnects() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let mut intercept_events = proxy.subscribe_intercepts();
+
+    let mut client = TcpStream::connect(proxy_addr).await.expect("connect");
+    client
+        .write_all(b"GET http://127.0.0.1:1/gone HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n")
+        .await
+        .expect("write request");
+    let pending = wait_for_pending_intercept(&proxy, |_| true).await;
+    drop(client);
+
+    wait_until_nothing_is_paused(&proxy).await;
+    let queued_event = intercept_events.recv().await.expect("queued event");
+    assert!(matches!(queued_event, InterceptEvent::Queued { .. }));
+    let resolved_event = tokio::time::timeout(Duration::from_secs(1), intercept_events.recv())
+        .await
+        .expect("resolved event timeout")
+        .expect("resolved event");
+    assert!(matches!(
+        resolved_event,
+        InterceptEvent::Resolved { flow_id, .. } if flow_id == pending.flow_id
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopping_the_proxy_releases_paused_requests_and_their_responses() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let (upstream_addr, _upstream_task) =
+        spawn_http_server(Arc::new(|_| HttpResponseSpec::json(200, &json!({})))).await;
+    let url = format!("http://{upstream_addr}/paused");
+    let request_task = tokio::spawn(async move {
+        send_proxy_http(proxy_addr, "GET", &url, Vec::new(), Vec::new()).await
+    });
+    wait_for_pending_intercept(&proxy, |_| true).await;
+
+    tokio::time::timeout(Duration::from_secs(2), proxy.stop())
+        .await
+        .expect("stop must not wait for a paused response")
+        .expect("stop proxy");
+
+    assert_eq!(request_task.await.expect("request task").status, 200);
+    assert!(proxy.list_pending_intercepts().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn turning_intercept_off_also_releases_a_response_asked_for_earlier() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(|_| {
+        std::thread::sleep(Duration::from_millis(200));
+        HttpResponseSpec::json(200, &json!({}))
+    }))
+    .await;
+    let url = format!("http://{upstream_addr}/slow");
+    let request_task = tokio::spawn(async move {
+        send_proxy_http(proxy_addr, "GET", &url, Vec::new(), Vec::new()).await
+    });
+    let pending = wait_for_pending_intercept(&proxy, |_| true).await;
+    proxy
+        .resolve_intercept(
+            pending.flow_id,
+            unedited_forward_and_intercept_response(&pending),
+        )
+        .expect("forward request");
+    proxy
+        .set_intercept_enabled(false)
+        .await
+        .expect("disable intercept");
+
+    let response = tokio::time::timeout(Duration::from_secs(2), request_task)
+        .await
+        .expect("response must not stay paused while intercept is off")
+        .expect("request task");
+    assert_eq!(response.status, 200);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unedited_messages_are_not_marked_as_modified() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let (upstream_addr, _upstream_task) =
+        spawn_http_server(Arc::new(|_| HttpResponseSpec::json(200, &json!({})))).await;
+    let url = format!("http://{upstream_addr}/unedited");
+    let request_task = tokio::spawn(async move {
+        send_proxy_http(proxy_addr, "GET", &url, Vec::new(), Vec::new()).await
+    });
+
+    let pending = wait_for_pending_intercept(&proxy, |_| true).await;
+    proxy
+        .resolve_intercept(
+            pending.flow_id,
+            unedited_forward_and_intercept_response(&pending),
+        )
+        .expect("forward request");
+    let pending_response =
+        wait_for_pending_intercept(&proxy, |item| item.direction == Direction::Response).await;
+    proxy
+        .resolve_intercept(pending_response.flow_id, InterceptDecision::ForwardOriginal)
+        .expect("forward response");
+    request_task.await.expect("request task");
+
+    let flow = wait_for_flow(&proxy, |summary| summary.path == "/unedited").await;
+    assert!(!flow.summary.manual_modified);
+    assert!(flow.request_modified.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn invalid_edits_are_refused_and_keep_the_request_paused() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let (upstream_addr, _upstream_task) =
+        spawn_http_server(Arc::new(|_| HttpResponseSpec::json(200, &json!({})))).await;
+    let url = format!("http://{upstream_addr}/edited");
+    let request_task = tokio::spawn(async move {
+        send_proxy_http(proxy_addr, "GET", &url, Vec::new(), Vec::new()).await
+    });
+    let pending = wait_for_pending_intercept(&proxy, |_| true).await;
+
+    let edit = |method: Option<&str>, url: Option<&str>, headers: Vec<HttpHeader>| {
+        InterceptDecision::ForwardModified {
+            method: method.map(str::to_owned),
+            url: url.map(str::to_owned),
+            status: None,
+            headers,
+            body_text: None,
+            body_base64: None,
+        }
+    };
+    let invalid_edits = [
+        edit(None, Some("not a url"), Vec::new()),
+        edit(None, Some("ftp://example.com/"), Vec::new()),
+        edit(Some("BAD METHOD"), None, Vec::new()),
+        edit(None, None, vec![header("Bad Name", "value")]),
+        edit(None, None, vec![header("X-Split", "one\r\ntwo")]),
+    ];
+    for invalid_edit in invalid_edits {
+        let error = proxy
+            .resolve_intercept(pending.flow_id, invalid_edit.clone())
+            .expect_err("invalid edit is refused");
+        assert!(
+            matches!(error, ProxyError::Validation(_)),
+            "{invalid_edit:?}"
+        );
+        assert_eq!(proxy.list_pending_intercepts().len(), 1, "{invalid_edit:?}");
+    }
+
+    proxy
+        .set_intercept_enabled(false)
+        .await
+        .expect("disable intercept");
+    assert_eq!(request_task.await.expect("request task").status, 200);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_edited_host_header_reaches_the_server() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let (upstream_addr, received_requests) =
+        spawn_recording_server(|| HttpResponseSpec::json(200, &json!({}))).await;
+    let url = format!("http://{upstream_addr}/host");
+    let request_task = tokio::spawn(async move {
+        let headers = vec![("Host".to_owned(), upstream_addr.to_string())];
+        send_proxy_http(proxy_addr, "GET", &url, headers, Vec::new()).await
+    });
+    let pending = wait_for_pending_intercept(&proxy, |_| true).await;
+    proxy
+        .resolve_intercept(
+            pending.flow_id,
+            InterceptDecision::ForwardModified {
+                method: None,
+                url: None,
+                status: None,
+                headers: vec![header("Host", "virtual.example")],
+                body_text: None,
+                body_base64: None,
+            },
+        )
+        .expect("forward request");
+    proxy
+        .set_intercept_enabled(false)
+        .await
+        .expect("disable intercept");
+    request_task.await.expect("request task");
+
+    let received_requests = received_requests.lock().expect("lock received requests");
+    let received_host = find_captured_header(&received_requests[0], "host");
+    assert_eq!(received_host, Some("virtual.example"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn split_cookie_headers_reach_the_server_as_one() {
+    let (_proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    let (upstream_addr, received_requests) =
+        spawn_recording_server(|| HttpResponseSpec::json(200, &json!({}))).await;
+    let cookies = vec![
+        ("Cookie".to_owned(), "first=1".to_owned()),
+        ("Cookie".to_owned(), "second=2".to_owned()),
+    ];
+    let url = format!("http://{upstream_addr}/cookies");
+    send_proxy_http(proxy_addr, "GET", &url, cookies, Vec::new()).await;
+
+    let received_requests = received_requests.lock().expect("lock received requests");
+    let received_cookies: Vec<&str> = received_requests[0]
+        .headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("cookie"))
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(received_cookies, ["first=1; second=2"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn head_responses_keep_the_size_the_server_announced() {
+    let (_proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(|_| HttpResponseSpec {
+        status: 200,
+        headers: vec![("Content-Length".to_owned(), "4096".to_owned())],
+        body: Vec::new(),
+    }))
+    .await;
+
+    let url = format!("http://{upstream_addr}/size");
+    let response = send_proxy_http(proxy_addr, "HEAD", &url, Vec::new(), Vec::new()).await;
+
+    let content_lengths: Vec<&str> = response
+        .headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(content_lengths, ["4096"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn body_rules_leave_messages_they_cannot_change_alone() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    let image_bytes = vec![0x89, b'P', b'N', b'G', 0, 0, 255];
+    let upstream_body = image_bytes.clone();
+    let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(move |_| HttpResponseSpec {
+        status: 200,
+        headers: vec![("Content-Type".to_owned(), "image/png".to_owned())],
+        body: upstream_body.clone(),
+    }))
+    .await;
+    proxy
+        .save_rewrite_rule(RewriteRule {
+            id: RuleId("text-only".to_owned()),
+            name: "Rewrite every response".to_owned(),
+            enabled: true,
+            sort_order: 0,
+            direction: Direction::Response,
+            stop_on_match: false,
+            combinator: Combinator::All,
+            conditions: Vec::new(),
+            actions: vec![
+                RewriteAction::ReplaceBody {
+                    pattern: "a".to_owned(),
+                    replacement: "b".to_owned(),
+                    is_regex: false,
+                },
+                RewriteAction::PatchJson {
+                    pointer: "/missing/value".to_owned(),
+                    op: JsonPatchOp::Set,
+                    value_json: Some("1".to_owned()),
+                },
+                RewriteAction::SetHeader {
+                    name: "X-Rule".to_owned(),
+                    value: "applied".to_owned(),
+                },
+            ],
+        })
+        .await
+        .expect("save rule");
+
+    let url = format!("http://{upstream_addr}/image");
+    let response = send_proxy_http(proxy_addr, "GET", &url, Vec::new(), Vec::new()).await;
+
+    assert_eq!(response.status, 200);
+    assert_eq!(response.body, image_bytes);
+    assert!(response
+        .headers
+        .iter()
+        .any(|(name, value)| name.eq_ignore_ascii_case("x-rule") && value == "applied"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn open_https_tunnels_follow_the_proxy_switch() {
+    let data_dir = unique_temp_dir("tunnel-switch");
+    let storage = Storage::open_in_memory().expect("open in-memory storage");
+    let config = ProxyConfig {
+        listen_host: "127.0.0.1".to_owned(),
+        listen_port: 0,
+        allow_insecure_upstream_tls: true,
+        ..ProxyConfig::default()
+    };
+    let (proxy, proxy_addr) = start_proxy_with_config(&data_dir, config, storage).await;
+    let upstream_hits = Arc::new(AtomicUsize::new(0));
+    let upstream_hits_for_handler = upstream_hits.clone();
+    let (upstream_addr, _upstream_task) = spawn_https_server(Arc::new(move |_| {
+        upstream_hits_for_handler.fetch_add(1, Ordering::SeqCst);
+        HttpResponseSpec::json(200, &json!({}))
+    }))
+    .await;
+    let mut tunnel = open_mitm_tunnel(&proxy, proxy_addr, &data_dir, upstream_addr.port()).await;
+    let mut kept_tunnel =
+        open_mitm_tunnel(&proxy, proxy_addr, &data_dir, upstream_addr.port()).await;
+    let request = format!("GET /tunnel HTTP/1.1\r\nHost: {upstream_addr}\r\n\r\n");
+
+    tunnel
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let response_head = read_until_blank_line(&mut tunnel).await;
+    assert!(response_head.starts_with("HTTP/1.1 200"), "{response_head}");
+    let mut empty_json_body = [0_u8; 2];
+    tunnel
+        .read_exact(&mut empty_json_body)
+        .await
+        .expect("read body");
+
+    proxy.stop().await.expect("stop proxy");
+    tunnel
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let response_head = read_until_blank_line(&mut tunnel).await;
+    assert!(response_head.starts_with("HTTP/1.1 503"), "{response_head}");
+    assert_eq!(upstream_hits.load(Ordering::SeqCst), 1);
+
+    proxy.start().await.expect("restart proxy");
+    kept_tunnel
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let response_head = read_until_blank_line(&mut kept_tunnel).await;
+    assert!(response_head.starts_with("HTTP/1.1 200"), "{response_head}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopping_does_not_wait_for_a_server_that_never_answers() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    let silent_server = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let silent_addr = silent_server.local_addr().expect("silent address");
+    let mut client = TcpStream::connect(proxy_addr).await.expect("connect");
+    let request = format!("GET http://{silent_addr}/ HTTP/1.1\r\nHost: {silent_addr}\r\n\r\n");
+    client
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let _held_connection = silent_server.accept().await.expect("accept");
+
+    tokio::time::timeout(Duration::from_secs(6), proxy.stop())
+        .await
+        .expect("stop in time")
+        .expect("stop proxy");
+    assert!(!proxy.status().running);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_port_change_keeps_the_proxy_running_as_before() {
+    let (proxy, _proxy_addr, _data_dir) = start_default_proxy().await;
+    let taken_port = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let taken_port_number = taken_port.local_addr().expect("taken address").port();
+    let previous_config = proxy.config();
+
+    proxy
+        .update_config(ProxyConfig {
+            listen_port: taken_port_number,
+            ..previous_config.clone()
+        })
+        .await
+        .expect_err("port is taken");
+
+    assert!(proxy.status().running);
+    assert_eq!(proxy.config(), previous_config);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn importing_a_session_keeps_the_current_settings() {
+    let data_dir = unique_temp_dir("import-settings");
+    let source = Storage::open_in_memory().expect("open source storage");
+    source
+        .save_config(&ProxyConfig {
+            allow_insecure_upstream_tls: true,
+            listen_port: 9999,
+            ..ProxyConfig::default()
+        })
+        .expect("save source config");
+    let session_path = data_dir.join("session.mandar");
+    source
+        .export_session(&session_path)
+        .expect("export session");
+
+    let storage = Storage::open_in_memory().expect("open storage");
+    let proxy = ProxyService::new(&data_dir, storage.clone()).expect("create proxy");
+    proxy
+        .import_session(&session_path)
+        .await
+        .expect("import session");
+
+    assert_eq!(
+        storage.load_config().expect("stored config"),
+        proxy.config()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn responses_from_bypassed_hosts_arrive_while_the_server_is_still_sending() {
+    let data_dir = unique_temp_dir("bypass-stream");
+    let storage = Storage::open_in_memory().expect("open in-memory storage");
+    let config = ProxyConfig {
+        listen_host: "127.0.0.1".to_owned(),
+        listen_port: 0,
+        tls_passthrough_hosts: vec!["localhost".to_owned()],
+        ..ProxyConfig::default()
+    };
+    let (_proxy, proxy_addr) = start_proxy_with_config(&data_dir, config, storage).await;
+    let streaming_server = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let port = streaming_server.local_addr().expect("address").port();
+
+    let mut client = TcpStream::connect(proxy_addr).await.expect("connect");
+    let request =
+        format!("GET http://localhost:{port}/events HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n");
+    client
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let (mut server_side, _) = streaming_server.accept().await.expect("accept");
+    read_until_blank_line(&mut server_side).await;
+    server_side
+        .write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n9\r\ndata: 1\n\n\r\n",
+        )
+        .await
+        .expect("write first event");
+
+    let first_event = tokio::time::timeout(Duration::from_secs(2), async {
+        read_until_blank_line(&mut client).await;
+        let mut first_chunk = [0_u8; 12];
+        client
+            .read_exact(&mut first_chunk)
+            .await
+            .expect("read event");
+        first_chunk
+    })
+    .await
+    .expect("the first event arrives before the stream ends");
+    assert!(first_event.ends_with(b"data: 1\n\n"));
+}
+
+fn only_pause_requests_to(path: &str) -> InterceptRule {
+    InterceptRule {
+        id: RuleId("only-one-path".to_owned()),
+        name: "Only one path".to_owned(),
+        enabled: true,
+        sort_order: 0,
+        direction: Direction::Request,
+        action: RuleActionMode::Include,
+        combinator: Combinator::All,
+        conditions: vec![path_condition(path)],
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn request_rules_also_limit_which_responses_pause() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(|request| {
+        if request.path == "/slow" {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        HttpResponseSpec::json(200, &json!({}))
+    }))
+    .await;
+    let send = |path: &str| {
+        let url = format!("http://{upstream_addr}{path}");
+        tokio::spawn(async move {
+            send_proxy_http(proxy_addr, "GET", &url, Vec::new(), Vec::new()).await
+        })
+    };
+    proxy
+        .save_intercept_rule(only_pause_requests_to("/watched"))
+        .await
+        .expect("save rule");
+
+    // Its request came through while intercept was still off.
+    let earlier_request = send("/slow");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    for request in [earlier_request, send("/other")] {
+        let response = tokio::time::timeout(Duration::from_secs(2), request)
+            .await
+            .expect("other responses must not pause")
+            .expect("request task");
+        assert_eq!(response.status, 200);
+    }
+
+    let watched_request = send("/watched");
+    for direction in [Direction::Request, Direction::Response] {
+        let pending = wait_for_pending_intercept(&proxy, |item| item.direction == direction).await;
+        proxy
+            .resolve_intercept(pending.flow_id, InterceptDecision::ForwardOriginal)
+            .expect("forward");
+    }
+    assert_eq!(watched_request.await.expect("request task").status, 200);
+}
+
+/// An event stream held open by the test, as seen from both ends.
+struct OpenEventStream {
+    server: TcpStream,
+    client: TcpStream,
+    response_head: String,
+}
+
+impl OpenEventStream {
+    async fn open(proxy_addr: SocketAddr, path: &str) -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let upstream_addr = listener.local_addr().expect("address");
+        let mut client = TcpStream::connect(proxy_addr).await.expect("connect");
+        let request =
+            format!("GET http://{upstream_addr}{path} HTTP/1.1\r\nHost: {upstream_addr}\r\n\r\n");
+        client
+            .write_all(request.as_bytes())
+            .await
+            .expect("write request");
+
+        let (mut server, _) = listener.accept().await.expect("accept");
+        read_until_blank_line(&mut server).await;
+        server
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nTransfer-Encoding: chunked\r\n\r\n",
+            )
+            .await
+            .expect("write response head");
+        let response_head =
+            tokio::time::timeout(Duration::from_secs(2), read_until_blank_line(&mut client))
+                .await
+                .expect("the response starts before the stream ends");
+        Self {
+            server,
+            client,
+            response_head,
+        }
+    }
+
+    async fn send_event(&mut self, event: &str) {
+        let chunk = format!("{:x}\r\n{event}\r\n", event.len());
+        self.server
+            .write_all(chunk.as_bytes())
+            .await
+            .expect("write event");
+        let mut received = vec![0_u8; chunk.len()];
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            self.client.read_exact(&mut received),
+        )
+        .await
+        .expect("the event arrives before the stream ends")
+        .expect("read event");
+        assert_eq!(received, chunk.as_bytes());
+    }
+}
+
+fn response_text(flow: &FlowDetail) -> &str {
+    flow.response_original
+        .as_ref()
+        .and_then(|snapshot| snapshot.body_text.as_deref())
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn event_streams_arrive_live_and_are_saved_as_they_grow() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    // Neither may hold a stream back.
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    proxy
+        .save_intercept_rule(only_pause_requests_to("/nothing"))
+        .await
+        .expect("save intercept rule");
+    proxy
+        .save_rewrite_rule(RewriteRule {
+            id: RuleId("stream-rule".to_owned()),
+            name: "Header and body".to_owned(),
+            enabled: true,
+            sort_order: 0,
+            direction: Direction::Response,
+            stop_on_match: false,
+            combinator: Combinator::All,
+            conditions: Vec::new(),
+            actions: vec![
+                RewriteAction::ReplaceBody {
+                    pattern: "^".to_owned(),
+                    replacement: "rewritten".to_owned(),
+                    is_regex: true,
+                },
+                RewriteAction::SetHeader {
+                    name: "X-Rule".to_owned(),
+                    value: "applied".to_owned(),
+                },
+            ],
+        })
+        .await
+        .expect("save rewrite rule");
+
+    let mut stream = OpenEventStream::open(proxy_addr, "/events").await;
+    assert!(
+        stream
+            .response_head
+            .to_ascii_lowercase()
+            .contains("x-rule: applied"),
+        "{}",
+        stream.response_head
+    );
+    stream.send_event("data: 1\n\n").await;
+
+    let live_flow = wait_for_flow(&proxy, |flow| flow.response_bytes == 9).await;
+    assert_eq!(live_flow.summary.total_ms, None);
+    assert_eq!(live_flow.summary.status, Some(200));
+    assert_eq!(response_text(&live_flow), "data: 1\n\n");
+
+    stream.send_event("data: 2\n\n").await;
+    stream
+        .server
+        .write_all(b"0\r\n\r\n")
+        .await
+        .expect("end stream");
+    let finished_flow = wait_for_flow(&proxy, |flow| flow.total_ms.is_some()).await;
+    assert_eq!(finished_flow.summary.id, live_flow.summary.id);
+    assert_eq!(finished_flow.summary.error, None);
+    assert_eq!(response_text(&finished_flow), "data: 1\n\ndata: 2\n\n");
+    assert!(finished_flow.response_modified.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn event_streams_end_when_either_side_or_the_proxy_leaves() {
+    let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+
+    let mut abandoned = OpenEventStream::open(proxy_addr, "/abandoned").await;
+    abandoned.send_event("data: 1\n\n").await;
+    drop(abandoned.client);
+    let flow = wait_for_flow(&proxy, |flow| {
+        flow.path == "/abandoned" && flow.total_ms.is_some()
+    })
+    .await;
+    assert_eq!(response_text(&flow), "data: 1\n\n");
+
+    let mut broken = OpenEventStream::open(proxy_addr, "/broken").await;
+    broken.send_event("data: 1\n\n").await;
+    drop(broken.server);
+    let flow = wait_for_flow(&proxy, |flow| {
+        flow.path == "/broken" && flow.total_ms.is_some()
+    })
+    .await;
+    assert!(flow.summary.error.is_some());
+
+    let mut deleted = OpenEventStream::open(proxy_addr, "/deleted").await;
+    proxy.clear_history().await.expect("clear history");
+    deleted.send_event("data: 1\n\n").await;
+
+    let mut stopped = OpenEventStream::open(proxy_addr, "/stopped").await;
+    stopped.send_event("data: 1\n\n").await;
+    tokio::time::timeout(Duration::from_secs(2), proxy.stop())
+        .await
+        .expect("stop does not wait for the stream")
+        .expect("stop proxy");
+    let mut rest = Vec::new();
+    let _ = tokio::time::timeout(
+        Duration::from_secs(2),
+        stopped.client.read_to_end(&mut rest),
+    )
+    .await
+    .expect("the stream ends with the proxy");
+
+    let flows = proxy
+        .query_flows(FlowQuery::default())
+        .await
+        .expect("query flows");
+    let paths: Vec<&str> = flows.iter().map(|flow| flow.path.as_str()).collect();
+    assert_eq!(paths, ["/stopped"], "a deleted flow must not come back");
+    let flow = wait_for_flow(&proxy, |flow| flow.total_ms.is_some()).await;
+    assert_eq!(response_text(&flow), "data: 1\n\n");
 }

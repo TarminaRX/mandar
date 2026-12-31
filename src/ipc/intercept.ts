@@ -4,16 +4,11 @@ import type {
   FlowId,
   InterceptDecision,
   InterceptEvent,
-  PendingIntercept,
 } from "../domain/types";
 import { createEventChannel, invokeCommand } from "./client";
 
 export interface InterceptSubscription {
   readonly channel: Channel<InterceptEvent>;
-}
-
-export function listPendingIntercepts(): Promise<AppResult<readonly PendingIntercept[]>> {
-  return invokeCommand<readonly PendingIntercept[]>("list_pending_intercepts");
 }
 
 export function resolveIntercept(
@@ -23,6 +18,7 @@ export function resolveIntercept(
   return invokeCommand<void>("resolve_intercept", { flowId, decision });
 }
 
+/** The first event is always a snapshot of what is already paused. */
 export async function subscribeIntercepts(
   onEvent: (event: InterceptEvent) => void,
 ): Promise<AppResult<InterceptSubscription>> {

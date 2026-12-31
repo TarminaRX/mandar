@@ -7,6 +7,7 @@ mod commands;
 mod error;
 mod keychain;
 mod main_window;
+mod typed_path;
 
 pub use error::IpcError;
 

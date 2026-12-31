@@ -1,4 +1,4 @@
-import { useRef, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, type ReactElement } from "react";
 import {
   buildInspectorMessageFromPending,
   HttpMessageInspector,
@@ -10,6 +10,7 @@ import { classNames } from "../../components/primitives/classNames";
 import { EmptyState } from "../../components/primitives/EmptyState";
 import { Icon } from "../../components/primitives/Icon";
 import type { PendingIntercept } from "../../domain/types";
+import { pendingKeyFor } from "./pendingQueue";
 import type { InterceptSession } from "./useInterceptSession";
 import "../../components/layout/SourceList.css";
 import "./InterceptView.css";
@@ -130,29 +131,58 @@ export function InterceptView({
   interceptEnabled,
   onInterceptEnabledChange,
 }: InterceptViewProps): ReactElement {
-  const activePending = session.activePending;
-  const editorKey =
-    activePending === null ? null : `${activePending.flowId}:${activePending.direction}`;
+  const { activePending, activeDraft, forward } = session;
+  const editorKey = activePending === null ? null : pendingKeyFor(activePending);
   const editorRef = useRef<HTMLDivElement | null>(null);
   useMotionBlur(editorRef, editorKey, "content");
 
-  let inspectorMessage: InspectorMessage | null = null;
-  if (activePending !== null) {
-    const baseMessage = buildInspectorMessageFromPending(activePending);
-    if (activePending.isBinary) {
-      inspectorMessage = {
-        ...baseMessage,
-        headers: session.editedHeaders,
-      };
-    } else {
-      inspectorMessage = {
-        ...baseMessage,
-        headers: session.editedHeaders,
-        bodyText: session.editedBodyText,
-        sizeBytes: new TextEncoder().encode(session.editedBodyText).length,
-      };
+  const hasPausedMessage = activePending !== null;
+  useEffect(() => {
+    if (!hasPausedMessage) {
+      return;
     }
-  }
+
+    function handleKeyDown(event: KeyboardEvent): void {
+      const isForwardShortcut =
+        event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.altKey;
+      if (!isForwardShortcut) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) {
+        void forward();
+      }
+    }
+
+    // Runs before the editor, which would add a blank line on Cmd+Enter.
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [forward, hasPausedMessage]);
+
+  const inspectorMessage = useMemo<InspectorMessage | null>(() => {
+    if (activePending === null || activeDraft === null) {
+      return null;
+    }
+    const isRequest = activePending.direction === "request";
+    const editedMessage: InspectorMessage = {
+      ...buildInspectorMessageFromPending(activePending),
+      method: isRequest ? activeDraft.method : null,
+      url: isRequest ? activeDraft.url : null,
+      status: isRequest ? null : activeDraft.status,
+      headers: activeDraft.headers,
+    };
+    if (activePending.isBinary) {
+      return editedMessage;
+    }
+    return {
+      ...editedMessage,
+      bodyText: activeDraft.bodyText,
+      sizeBytes: new TextEncoder().encode(activeDraft.bodyText).length,
+    };
+  }, [activeDraft, activePending]);
 
   return (
     <div className="intercept-view">
@@ -160,19 +190,17 @@ export function InterceptView({
         <div className="intercept-view__queue">
           <div className="source-list" role="listbox" aria-label="Paused flows">
             {session.pendingIntercepts.map((pending) => {
-              const isActive =
-                activePending !== null &&
-                pending.flowId === activePending.flowId &&
-                pending.direction === activePending.direction;
+              const pendingKey = pendingKeyFor(pending);
+              const isActive = pendingKey === editorKey;
               const rowText = describePending(pending);
               return (
                 <button
-                  key={`${pending.flowId}:${pending.direction}`}
+                  key={pendingKey}
                   type="button"
                   role="option"
                   aria-selected={isActive}
                   className={classNames("source-list__row", isActive && "is-selected")}
-                  onClick={() => session.selectPending(pending.flowId)}
+                  onClick={() => session.selectPending(pendingKey)}
                 >
                   <span className="source-list__text">
                     <span className="source-list__title">{rowText.title}</span>
@@ -186,13 +214,16 @@ export function InterceptView({
       ) : null}
 
       <div ref={editorRef} className="intercept-view__editor">
-        {activePending !== null && inspectorMessage !== null ? (
+        {activePending !== null && activeDraft !== null && inspectorMessage !== null ? (
           <HttpMessageInspector
             key={editorKey}
             kind={activePending.direction}
             message={inspectorMessage}
             editable
             bodyTruncated={activePending.bodyTruncated}
+            rawText={activeDraft.rawText}
+            rawProblem={activeDraft.rawProblem}
+            onRawTextChange={session.setDraftRawText}
             onHeadersChange={session.setDraftHeaders}
             onBodyChange={session.setDraftBody}
           />

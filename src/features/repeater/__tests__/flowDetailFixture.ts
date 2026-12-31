@@ -43,6 +43,7 @@ export function makeFlowDetail(
       error: null,
       ...summary,
     },
+    originalStartLine: null,
     requestOriginal: makeSnapshot(request),
     requestModified: null,
     responseOriginal: null,

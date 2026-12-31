@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use dashmap::DashMap;
@@ -14,6 +15,7 @@ pub struct ParkedIntercept {
 #[derive(Clone, Default)]
 pub struct InterceptQueue {
     parked: Arc<DashMap<FlowId, ParkedIntercept>>,
+    closed: Arc<AtomicBool>,
 }
 
 impl InterceptQueue {
@@ -47,7 +49,28 @@ impl InterceptQueue {
         self.parked.len()
     }
 
+    /// Forgets a paused message that nobody waits for any more.
+    pub fn discard(&self, flow_id: FlowId) {
+        self.parked.remove(&flow_id);
+    }
+
+    /// Nothing may stay paused while the proxy is off.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.forward_all_pending();
+    }
+
+    pub fn reopen(&self) {
+        self.closed.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
     pub fn resolve(&self, flow_id: FlowId, decision: InterceptDecision) -> Result<(), ProxyError> {
+        decision.validate()?;
+
         let removed_intercept = self.parked.remove_if(&flow_id, |_, parked| {
             !(parked.pending.body_truncated && decision.replaces_body())
         });

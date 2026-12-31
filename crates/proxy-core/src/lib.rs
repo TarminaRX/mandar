@@ -2,6 +2,7 @@ pub mod ca;
 pub mod codec;
 pub mod error;
 pub mod intercept;
+mod live_stream;
 pub mod pipeline;
 pub mod proxy;
 mod repeater;

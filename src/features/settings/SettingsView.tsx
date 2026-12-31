@@ -88,6 +88,10 @@ function formatCaDate(timestampMs: number): string {
   }).format(new Date(timestampMs));
 }
 
+function defaultCaExportPath(format: CaExportFormat): string {
+  return `~/Downloads/mandar-ca.${format}`;
+}
+
 interface CaExportPopoverProps {
   readonly format: CaExportFormat;
   readonly open: boolean;
@@ -138,7 +142,7 @@ function CaExportPopover({
           mono
           value={path}
           disabled={busy}
-          placeholder={`mandar-ca.${format}`}
+          placeholder={defaultCaExportPath(format)}
           aria-label="CA certificate destination path"
           onChange={(event) => onPathChange(event.currentTarget.value)}
         />
@@ -218,7 +222,7 @@ export function SettingsView({
   async function handleApply(): Promise<void> {
     const trimmedPort = portInput.trim();
     const port = Number.parseInt(trimmedPort, 10);
-    if (trimmedPort.length === 0 || !Number.isInteger(port)) {
+    if (!/^\d+$/.test(trimmedPort)) {
       setListenerError("Port must be an integer between 1 and 65535");
       setListenerNotice(null);
       return;
@@ -233,7 +237,10 @@ export function SettingsView({
 
     const candidate: ProxyConfig = {
       ...draft,
+      listenHost: draft.listenHost.trim(),
       listenPort: port,
+      // Intercept may have been switched since the first edit here.
+      interceptEnabled: proxyConfig.interceptEnabled,
       maxBodyCaptureBytes: captureBytes,
     };
 
@@ -336,7 +343,7 @@ export function SettingsView({
   }
 
   function openCaExportPopover(format: CaExportFormat): void {
-    setCaExportPath(`mandar-ca.${format}`);
+    setCaExportPath(defaultCaExportPath(format));
     setCaExportError(null);
     setCaExportFormat(format);
   }

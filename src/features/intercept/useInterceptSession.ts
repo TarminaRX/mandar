@@ -1,66 +1,39 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import type {
-  FlowId,
-  HttpHeader,
-  InterceptDecision,
-  PendingIntercept,
-} from "../../domain/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { HttpHeader, InterceptDecision, PendingIntercept } from "../../domain/types";
 import { resolveIntercept } from "../../ipc/intercept";
-import { resolveEditedBodyText } from "./interceptEdits";
+import {
+  buildForwardDecision,
+  createInterceptDraft,
+  editDraftBody,
+  editDraftHeaders,
+  editDraftRawText,
+  type InterceptDraft,
+} from "./interceptEdits";
+import { pendingKeyFor, type PendingKey } from "./pendingQueue";
 
 export interface InterceptSessionOptions {
   readonly pendingIntercepts: readonly PendingIntercept[];
   readonly onError: (message: string) => void;
-  readonly onResolved: (flowId: FlowId) => void;
+  readonly onResolved: (resolvedKey: PendingKey) => void;
 }
 
 export interface InterceptSession {
   readonly pendingIntercepts: readonly PendingIntercept[];
   readonly activePending: PendingIntercept | null;
-  readonly editedHeaders: readonly HttpHeader[];
-  readonly editedBodyText: string;
-  readonly hasEdits: boolean;
+  readonly activeDraft: InterceptDraft | null;
   readonly resolving: boolean;
-  readonly selectPending: (flowId: FlowId) => void;
+  readonly selectPending: (key: PendingKey) => void;
   readonly setDraftHeaders: (headers: readonly HttpHeader[]) => void;
   readonly setDraftBody: (body: string) => void;
+  readonly setDraftRawText: (rawText: string) => void;
   readonly forward: () => Promise<void>;
   readonly forwardAndInterceptResponse: () => Promise<void>;
   readonly drop: () => Promise<void>;
 }
 
-interface InterceptDraft {
-  readonly key: string;
-  readonly headers: readonly HttpHeader[];
-  readonly bodyText: string;
-}
+type InterceptDrafts = ReadonlyMap<PendingKey, InterceptDraft>;
 
-const EMPTY_HEADERS: readonly HttpHeader[] = [];
-
-function buildDraftKey(pending: PendingIntercept): string {
-  return `${pending.flowId}:${pending.direction}`;
-}
-
-function areHeadersEqual(first: readonly HttpHeader[], second: readonly HttpHeader[]): boolean {
-  if (first.length !== second.length) {
-    return false;
-  }
-
-  for (let index = 0; index < first.length; index += 1) {
-    const firstHeader = first[index];
-    const secondHeader = second[index];
-    if (
-      firstHeader === undefined ||
-      secondHeader === undefined ||
-      firstHeader.name !== secondHeader.name ||
-      firstHeader.value !== secondHeader.value
-    ) {
-      return false;
-    }
-  }
-
-  return true;
-}
+const NO_DRAFTS: InterceptDrafts = new Map();
 
 export function useInterceptSession(options: InterceptSessionOptions): InterceptSession {
   const { pendingIntercepts, onError, onResolved } = options;
@@ -71,87 +44,74 @@ export function useInterceptSession(options: InterceptSessionOptions): Intercept
   const onResolvedRef = useRef(onResolved);
   onResolvedRef.current = onResolved;
 
-  const [selectedFlowId, setSelectedFlowId] = useState<FlowId | null>(null);
-  const [draft, setDraft] = useState<InterceptDraft | null>(null);
+  const [selectedKey, setSelectedKey] = useState<PendingKey | null>(null);
+  const [drafts, setDrafts] = useState<InterceptDrafts>(NO_DRAFTS);
   const [resolving, setResolving] = useState(false);
   const resolvingRef = useRef(false);
 
-  const activePending = useMemo<PendingIntercept | null>(() => {
-    if (selectedFlowId !== null) {
-      const selected = pendingIntercepts.find((pending) => pending.flowId === selectedFlowId);
-      if (selected !== undefined) {
-        return selected;
+  const activePending =
+    pendingIntercepts.find((pending) => pendingKeyFor(pending) === selectedKey) ??
+    pendingIntercepts[0] ??
+    null;
+  const activeKey = activePending === null ? null : pendingKeyFor(activePending);
+
+  // Without this, an older flow's response would take the place of the message being edited.
+  useEffect(() => {
+    setSelectedKey(activeKey);
+  }, [activeKey]);
+
+  useEffect(() => {
+    const pausedKeys = new Set(pendingIntercepts.map(pendingKeyFor));
+    setDrafts((previous) => {
+      const keptDrafts = [...previous].filter(([key]) => pausedKeys.has(key));
+      return keptDrafts.length === previous.size ? previous : new Map(keptDrafts);
+    });
+  }, [pendingIntercepts]);
+
+  const activeDraft = useMemo<InterceptDraft | null>(() => {
+    if (activePending === null || activeKey === null) {
+      return null;
+    }
+    return drafts.get(activeKey) ?? createInterceptDraft(activePending);
+  }, [activeKey, activePending, drafts]);
+
+  const updateDraft = useCallback(
+    (edit: (pending: PendingIntercept, draft: InterceptDraft) => InterceptDraft): void => {
+      if (activePending === null) {
+        return;
       }
-    }
-    return pendingIntercepts[0] ?? null;
-  }, [pendingIntercepts, selectedFlowId]);
-
-  const activeKey = activePending === null ? null : buildDraftKey(activePending);
-
-  let editedHeaders: readonly HttpHeader[] = EMPTY_HEADERS;
-  let editedBodyText = "";
-
-  if (activePending !== null && activeKey !== null) {
-    if (draft !== null && draft.key === activeKey) {
-      editedHeaders = draft.headers;
-      editedBodyText = draft.bodyText;
-    } else {
-      editedHeaders = activePending.headers;
-      editedBodyText = activePending.bodyText ?? "";
-    }
-  }
-
-  const hasEdits =
-    activePending !== null &&
-    (editedBodyText !== (activePending.bodyText ?? "") ||
-      !areHeadersEqual(editedHeaders, activePending.headers));
-
-  const selectPending = useCallback((flowId: FlowId): void => {
-    setSelectedFlowId(flowId);
-  }, []);
+      const editedKey = pendingKeyFor(activePending);
+      setDrafts((previous) => {
+        const currentDraft = previous.get(editedKey) ?? createInterceptDraft(activePending);
+        return new Map(previous).set(editedKey, edit(activePending, currentDraft));
+      });
+    },
+    [activePending],
+  );
 
   const setDraftHeaders = useCallback(
     (headers: readonly HttpHeader[]): void => {
-      if (activePending === null || activeKey === null) {
-        return;
-      }
-
-      setDraft((previous) => {
-        if (previous !== null && previous.key === activeKey) {
-          return { key: activeKey, headers, bodyText: previous.bodyText };
-        }
-        return {
-          key: activeKey,
-          headers,
-          bodyText: activePending.bodyText ?? "",
-        };
-      });
+      updateDraft((_pending, draft) => editDraftHeaders(draft, headers));
     },
-    [activeKey, activePending],
+    [updateDraft],
   );
 
   const setDraftBody = useCallback(
     (body: string): void => {
-      if (activePending === null || activeKey === null) {
-        return;
-      }
-
-      setDraft((previous) => {
-        if (previous !== null && previous.key === activeKey) {
-          return { key: activeKey, headers: previous.headers, bodyText: body };
-        }
-        return {
-          key: activeKey,
-          headers: activePending.headers,
-          bodyText: body,
-        };
-      });
+      updateDraft((pending, draft) => editDraftBody(pending, draft, body));
     },
-    [activeKey, activePending],
+    [updateDraft],
+  );
+
+  const setDraftRawText = useCallback(
+    (rawText: string): void => {
+      updateDraft((pending, draft) => editDraftRawText(pending, draft, rawText));
+    },
+    [updateDraft],
   );
 
   const resolveWithDecision = useCallback(
-    async (flowId: FlowId, decision: InterceptDecision): Promise<void> => {
+    async (pending: PendingIntercept, decision: InterceptDecision): Promise<void> => {
       if (resolvingRef.current) {
         return;
       }
@@ -159,7 +119,7 @@ export function useInterceptSession(options: InterceptSessionOptions): Intercept
       resolvingRef.current = true;
       setResolving(true);
 
-      const result = await resolveIntercept(flowId, decision);
+      const result = await resolveIntercept(pending.flowId, decision);
 
       resolvingRef.current = false;
       setResolving(false);
@@ -169,67 +129,50 @@ export function useInterceptSession(options: InterceptSessionOptions): Intercept
         return;
       }
 
-      onResolvedRef.current(flowId);
+      onResolvedRef.current(pendingKeyFor(pending));
     },
     [],
   );
 
-  const forward = useCallback(async (): Promise<void> => {
-    if (activePending === null) {
-      return;
-    }
+  const forwardDraft = useCallback(
+    async (pausesResponse: boolean): Promise<void> => {
+      if (activePending === null || activeDraft === null) {
+        return;
+      }
 
-    let decision: InterceptDecision;
-    if (hasEdits) {
-      decision = {
-        kind: "forwardModified",
-        method: null,
-        url: null,
-        status: null,
-        headers: editedHeaders,
-        bodyText: resolveEditedBodyText(activePending, editedHeaders, editedBodyText),
-        bodyBase64: null,
-      };
-    } else {
-      decision = { kind: "forwardOriginal" };
-    }
+      const decision = buildForwardDecision(activePending, activeDraft, pausesResponse);
+      if (!decision.ok) {
+        onErrorRef.current(decision.error);
+        return;
+      }
+      await resolveWithDecision(activePending, decision.value);
+    },
+    [activeDraft, activePending, resolveWithDecision],
+  );
 
-    await resolveWithDecision(activePending.flowId, decision);
-  }, [activePending, editedBodyText, editedHeaders, hasEdits, resolveWithDecision]);
+  const forward = useCallback((): Promise<void> => forwardDraft(false), [forwardDraft]);
 
   const forwardAndInterceptResponse = useCallback(async (): Promise<void> => {
-    if (activePending === null || activePending.direction !== "request") {
-      return;
+    if (activePending?.direction === "request") {
+      await forwardDraft(true);
     }
-
-    await resolveWithDecision(activePending.flowId, {
-      kind: "forwardAndInterceptResponse",
-      method: null,
-      url: null,
-      headers: editedHeaders,
-      bodyText: resolveEditedBodyText(activePending, editedHeaders, editedBodyText),
-      bodyBase64: null,
-    });
-  }, [activePending, editedBodyText, editedHeaders, resolveWithDecision]);
+  }, [activePending, forwardDraft]);
 
   const drop = useCallback(async (): Promise<void> => {
-    if (activePending === null) {
-      return;
+    if (activePending !== null) {
+      await resolveWithDecision(activePending, { kind: "drop" });
     }
-
-    await resolveWithDecision(activePending.flowId, { kind: "drop" });
   }, [activePending, resolveWithDecision]);
 
   return {
     pendingIntercepts,
     activePending,
-    editedHeaders,
-    editedBodyText,
-    hasEdits,
+    activeDraft,
     resolving,
-    selectPending,
+    selectPending: setSelectedKey,
     setDraftHeaders,
     setDraftBody,
+    setDraftRawText,
     forward,
     forwardAndInterceptResponse,
     drop,

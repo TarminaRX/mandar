@@ -278,7 +278,9 @@ export function CodeEditor({
     }
 
     externalSyncRef.current = true;
-    if (readOnlyRef.current) {
+    const nextDocument = value.replace(/\r\n?/g, "\n");
+    const isSameTextGrowing = currentDocument !== "" && nextDocument.startsWith(currentDocument);
+    if (readOnlyRef.current && !isSameTextGrowing) {
       // New text in a read-only editor is a different message, so the old selection means nothing.
       view.dispatch({
         changes: { from: 0, to: currentDocument.length, insert: value },
@@ -286,7 +288,6 @@ export function CodeEditor({
       });
     } else {
       // Replacing only what differs keeps the cursor beside the text it was in.
-      const nextDocument = value.replace(/\r\n?/g, "\n");
       view.dispatch({ changes: findTextChange(currentDocument, nextDocument) });
     }
     externalSyncRef.current = false;

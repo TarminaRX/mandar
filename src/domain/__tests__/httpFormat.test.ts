@@ -56,6 +56,7 @@ function buildFlowDetail(overrides: Partial<FlowDetail> = {}): FlowDetail {
 
   return {
     summary,
+    originalStartLine: null,
     requestOriginal: textSnapshot(
       [
         { name: "Host", value: "api.example.com" },
@@ -106,6 +107,17 @@ describe("formatRawHttpRequest", () => {
     expect(raw).toBe(
       'POST /login?next=%2Fhome HTTP/2\r\nContent-Type: application/json\r\n\r\n{"user":"ada"}',
     );
+  });
+
+  it("shows the path as it was sent", () => {
+    const raw = formatRawHttpRequest({
+      method: "GET",
+      url: "https://api.example.com/a/../b?next=/c",
+      protocol: "HTTP/1.1",
+      headers: [],
+      body: "",
+    });
+    expect(raw).toBe("GET /a/../b?next=/c HTTP/1.1\r\n\r\n");
   });
 
   it("falls back to HTTP/1.1 when protocol is blank and handles non-URL strings", () => {
@@ -270,6 +282,27 @@ describe("prettyFormatBody", () => {
     expect(result).toBe('{\n  "ok": true\n}');
   });
 
+  it("indents JSON like JSON.stringify", () => {
+    const value = {
+      text: 'quote " slash \\ brace { comma , colon :',
+      empty: { list: [], record: {} },
+      nested: [1, -2.5, true, null, [{ deep: "yes" }]],
+    };
+    const expected = JSON.stringify(value, null, 2);
+    for (const source of [JSON.stringify(value), JSON.stringify(value, null, "\t"), expected]) {
+      expect(prettyFormatBody(source, "application/json")).toBe(expected);
+    }
+  });
+
+  it("keeps large numbers, repeated keys and escapes exactly as sent", () => {
+    expect(
+      prettyFormatBody(
+        '{"id":12345678901234567890,"price":1.10,"a":"\\u00e9","a":2}',
+        "application/json",
+      ),
+    ).toBe('{\n  "id": 12345678901234567890,\n  "price": 1.10,\n  "a": "\\u00e9",\n  "a": 2\n}');
+  });
+
   it("returns original JSON when parsing fails", () => {
     expect(prettyFormatBody("{broken", "application/json")).toBe("{broken");
   });
@@ -387,6 +420,23 @@ describe("formatCurlCommand", () => {
 
     expect(command).toBe(
       "curl -X POST 'https://api.example.com/v1/items?a=1' -H 'Host: api.example.com' -H 'X-Note: it'\\''s fine' --data-raw '{\"ok\":true}'",
+    );
+  });
+
+  it("repeats the request that was sent after edits", () => {
+    const detail = buildFlowDetail({
+      requestModified: textSnapshot([{ name: "X-Edited", value: "yes" }], "changed"),
+    });
+    expect(formatCurlCommand(detail)).toBe(
+      "curl -X POST 'https://api.example.com/v1/items?a=1' -H 'X-Edited: yes' --data-raw 'changed'",
+    );
+  });
+
+  it("does not leave curl waiting for the body of a HEAD response", () => {
+    const detail = buildFlowDetail({ requestOriginal: textSnapshot([], "") });
+    const headDetail = { ...detail, summary: { ...detail.summary, method: "HEAD" } };
+    expect(formatCurlCommand(headDetail)).toBe(
+      "curl --head 'https://api.example.com/v1/items?a=1'",
     );
   });
 

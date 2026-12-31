@@ -88,9 +88,54 @@ pub struct RewriteOutcome {
     pub mock_response: Option<MockResponse>,
 }
 
+#[derive(Clone, Copy)]
+enum RuleFailurePolicy {
+    Report,
+    Skip,
+}
+
+impl RuleFailurePolicy {
+    fn handle(self, rule: &RewriteRule, error: ProxyError) -> Result<(), ProxyError> {
+        match self {
+            Self::Report => Err(error),
+            Self::Skip => {
+                tracing::warn!(rule_id = %rule.id, error = %error, "skipping rewrite rule step");
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Stops at the first action that cannot be applied, so the rule tester can explain it.
 pub fn apply_rewrite_rules(
     rules: &[RewriteRule],
     message: &mut MutableHttpMessage,
+) -> Result<RewriteOutcome, ProxyError> {
+    run_rewrite_rules(rules, message, RuleFailurePolicy::Report)
+}
+
+/// Skips actions that cannot be applied, because an image must still load under a text rule.
+pub fn apply_rewrite_rules_to_traffic(
+    rules: &[RewriteRule],
+    message: &mut MutableHttpMessage,
+) -> Result<RewriteOutcome, ProxyError> {
+    run_rewrite_rules(rules, message, RuleFailurePolicy::Skip)
+}
+
+fn rule_matches(rule: &RewriteRule, message: &MutableHttpMessage) -> Result<bool, ProxyError> {
+    let context = build_match_context(message)?;
+    let compiled_conditions = compile_condition_list(&rule.conditions)?;
+    Ok(evaluate_compiled_conditions(
+        rule.combinator,
+        &compiled_conditions,
+        &context,
+    ))
+}
+
+fn run_rewrite_rules(
+    rules: &[RewriteRule],
+    message: &mut MutableHttpMessage,
+    failure_policy: RuleFailurePolicy,
 ) -> Result<RewriteOutcome, ProxyError> {
     let mut directional_rules: Vec<&RewriteRule> = rules
         .iter()
@@ -101,19 +146,22 @@ pub fn apply_rewrite_rules(
     let mut outcome = RewriteOutcome::default();
 
     for rule in directional_rules {
-        let context = build_match_context(message)?;
-        let compiled_conditions = compile_condition_list(&rule.conditions)?;
-
-        if !evaluate_compiled_conditions(rule.combinator, &compiled_conditions, &context) {
-            continue;
+        match rule_matches(rule, message) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) => {
+                failure_policy.handle(rule, error)?;
+                continue;
+            }
         }
 
         outcome.matched_rule_ids.push(rule.id.clone());
 
         for action in &rule.actions {
-            let changed = apply_rewrite_action(action, message)?;
-            if changed {
-                outcome.modified = true;
+            match apply_rewrite_action(action, message) {
+                Ok(true) => outcome.modified = true,
+                Ok(false) => {}
+                Err(error) => failure_policy.handle(rule, error)?,
             }
 
             if let Some(mock_response) = &message.mock_response {

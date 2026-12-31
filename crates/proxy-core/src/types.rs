@@ -2,6 +2,9 @@ use std::fmt;
 
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
+use http::header::{HeaderName, HeaderValue};
+use http::uri::Uri;
+use http::Method;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -166,10 +169,21 @@ pub fn is_binary_body(raw_body: &[u8]) -> bool {
     std::str::from_utf8(raw_body).is_err()
 }
 
+/// The first lines before any rule or manual edit. `FlowSummary` holds the final ones.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OriginalStartLine {
+    pub method: String,
+    pub url: String,
+    pub status: Option<u16>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FlowDetail {
     pub summary: FlowSummary,
+    /// Null for flows captured before Mandar kept it.
+    pub original_start_line: Option<OriginalStartLine>,
     pub request_original: FlowMessageSnapshot,
     pub request_modified: Option<FlowMessageSnapshot>,
     pub response_original: Option<FlowMessageSnapshot>,
@@ -357,6 +371,90 @@ impl InterceptDecision {
             Self::ForwardOriginal | Self::Drop => false,
         }
     }
+
+    /// Checked before the message is released, so a typing mistake can still be corrected.
+    pub fn validate(&self) -> Result<(), ProxyError> {
+        let (method, url, status, headers, body_base64) = match self {
+            Self::ForwardOriginal | Self::Drop => return Ok(()),
+            Self::ForwardModified {
+                method,
+                url,
+                status,
+                headers,
+                body_base64,
+                ..
+            } => (method, url, *status, headers, body_base64),
+            Self::ForwardAndInterceptResponse {
+                method,
+                url,
+                headers,
+                body_base64,
+                ..
+            } => (method, url, None, headers, body_base64),
+        };
+
+        if let Some(method) = method {
+            validate_edited_method(method)?;
+        }
+        if let Some(url) = url {
+            validate_edited_url(url)?;
+        }
+        if let Some(status) = status {
+            validate_edited_status(status)?;
+        }
+        for header in headers {
+            validate_edited_header(header)?;
+        }
+        if let Some(body_base64) = body_base64 {
+            BASE64_STANDARD.decode(body_base64).map_err(|error| {
+                ProxyError::Validation(format!("invalid edited body base64: {error}"))
+            })?;
+        }
+        Ok(())
+    }
+}
+
+fn validate_edited_method(method: &str) -> Result<(), ProxyError> {
+    Method::from_bytes(method.trim().as_bytes())
+        .map(|_| ())
+        .map_err(|_| ProxyError::Validation(format!("'{method}' is not a valid method")))
+}
+
+fn validate_edited_url(url: &str) -> Result<(), ProxyError> {
+    let invalid_url = || ProxyError::Validation(format!("'{url}' is not a valid address"));
+    let uri: Uri = url.trim().parse().map_err(|_| invalid_url())?;
+    let is_web_address = matches!(uri.scheme_str(), Some("http" | "https"));
+    let is_parseable = url::Url::parse(url.trim()).is_ok();
+    if !is_web_address || !is_parseable {
+        return Err(invalid_url());
+    }
+    Ok(())
+}
+
+// 1xx only announces a later response, so a client would keep waiting for the real one.
+fn validate_edited_status(status: u16) -> Result<(), ProxyError> {
+    if !(200..=599).contains(&status) {
+        return Err(ProxyError::Validation(format!(
+            "status {status} must be between 200 and 599"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_edited_header(header: &HttpHeader) -> Result<(), ProxyError> {
+    if HeaderName::from_bytes(header.name.as_bytes()).is_err() {
+        return Err(ProxyError::Validation(format!(
+            "'{}' is not a valid header name",
+            header.name
+        )));
+    }
+    if HeaderValue::from_bytes(header.value.as_bytes()).is_err() {
+        return Err(ProxyError::Validation(format!(
+            "the value of header '{}' contains invalid characters",
+            header.name
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -675,6 +773,10 @@ pub struct FlowBatchEvent {
     rename_all_fields = "camelCase"
 )]
 pub enum InterceptEvent {
+    /// Everything paused right now. It replaces whatever a subscriber knew before.
+    Snapshot {
+        pending: Vec<PendingIntercept>,
+    },
     Queued {
         intercept: PendingIntercept,
     },

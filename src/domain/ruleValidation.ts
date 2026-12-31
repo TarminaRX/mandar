@@ -28,8 +28,10 @@ function validateNonEmptyLabel(value: string, label: string): string | null {
 }
 
 function validateRegexPattern(pattern: string, label: string): string | null {
+  // Rust also accepts leading flags such as (?i) and names groups with (?P<name>).
+  const browserPattern = pattern.replace(/^\(\?[imsUux]+\)/, "").replaceAll("(?P<", "(?<");
   try {
-    new RegExp(pattern);
+    new RegExp(browserPattern);
     return null;
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid syntax";

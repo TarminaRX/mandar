@@ -316,6 +316,21 @@ pub fn conditions_match(
 }
 
 pub fn evaluate_intercept_rules(rules: &[InterceptRule], context: &MatchContext) -> bool {
+    decide_by_direction_rules(rules, context).unwrap_or(true)
+}
+
+/// Without a rule of its own, a response follows its request. A rule for one site must not leave
+/// the responses of every other site pausing.
+pub fn evaluate_response_intercept_rules(
+    rules: &[InterceptRule],
+    response_context: &MatchContext,
+    request_passes_rules: bool,
+) -> bool {
+    decide_by_direction_rules(rules, response_context).unwrap_or(request_passes_rules)
+}
+
+/// `None` when no rule for this direction has a say.
+fn decide_by_direction_rules(rules: &[InterceptRule], context: &MatchContext) -> Option<bool> {
     let mut directional_rules: Vec<&InterceptRule> = rules
         .iter()
         .filter(|rule| rule.enabled && rule.direction == context.direction)
@@ -341,7 +356,7 @@ pub fn evaluate_intercept_rules(rules: &[InterceptRule], context: &MatchContext)
         match rule.action {
             RuleActionMode::Exclude => {
                 if matched {
-                    return false;
+                    return Some(false);
                 }
             }
             RuleActionMode::Include => {
@@ -353,11 +368,7 @@ pub fn evaluate_intercept_rules(rules: &[InterceptRule], context: &MatchContext)
         }
     }
 
-    if has_included_rule {
-        included_rule_matched
-    } else {
-        true
-    }
+    has_included_rule.then_some(included_rule_matched)
 }
 
 pub fn matching_intercept_rule_ids(rules: &[InterceptRule], context: &MatchContext) -> Vec<RuleId> {
@@ -837,6 +848,37 @@ mod tests {
         );
 
         assert!(evaluate_intercept_rules(&[response_only], &request_context));
+    }
+
+    #[test]
+    fn responses_follow_their_request_unless_a_response_rule_decides() {
+        let response_context = MatchContext {
+            direction: Direction::Response,
+            ..sample_context()
+        };
+        let rule = |direction, action, path: &str| {
+            let path_matches = condition(ConditionField::Path, MatchMode::Contains, path, true);
+            let conditions = vec![path_matches];
+            intercept_rule("rule", direction, action, Combinator::All, 0, conditions)
+        };
+        use Direction::{Request, Response};
+        use RuleActionMode::{Exclude, Include};
+
+        for (rules, request_passes, expected) in [
+            (vec![], true, true),
+            (vec![], false, false),
+            (vec![rule(Request, Include, "/users/")], false, false),
+            (vec![rule(Response, Exclude, "/nope")], false, false),
+            (vec![rule(Response, Exclude, "/users/")], true, false),
+            (vec![rule(Response, Include, "/users/")], false, true),
+            (vec![rule(Response, Include, "/nope")], true, false),
+        ] {
+            assert_eq!(
+                evaluate_response_intercept_rules(&rules, &response_context, request_passes),
+                expected,
+                "{rules:?} with request {request_passes}"
+            );
+        }
     }
 
     #[test]

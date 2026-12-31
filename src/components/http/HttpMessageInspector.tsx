@@ -7,7 +7,7 @@ import {
   formatFlowUrl,
   formatRawHttpRequest,
   formatRawHttpResponse,
-  parseRawHttpMessage,
+  isSafeToSendPretty,
   prettyFormatBody,
 } from "../../domain/httpFormat";
 import type {
@@ -95,6 +95,8 @@ export function buildInspectorMessageFromSnapshot(
 export interface HttpMessageInspectorProps {
   readonly kind: Direction;
   readonly message: InspectorMessage;
+  /** Changes with every new message, but not while the same one is still growing. */
+  readonly messageKey?: number | null;
   readonly originalMessage?: InspectorMessage | null;
   readonly modifiedMessage?: InspectorMessage | null;
   readonly mimeType?: string | null;
@@ -102,6 +104,10 @@ export interface HttpMessageInspectorProps {
   readonly byteSize?: number | null;
   readonly editable?: boolean;
   readonly bodyTruncated?: boolean;
+  /** The raw message as typed, or null to build it from `message`. */
+  readonly rawText?: string | null;
+  readonly rawProblem?: string | null;
+  readonly onRawTextChange?: (rawText: string) => void;
   readonly onHeadersChange?: (headers: readonly HttpHeader[]) => void;
   readonly onBodyChange?: (body: string) => void;
   readonly className?: string;
@@ -123,28 +129,6 @@ function buildRevisionOptions(
     { value: "original", label: `Original ${messageTitle}` },
     { value: "modified", label: `Modified ${messageTitle}` },
   ];
-}
-
-function areHeadersEqual(
-  first: readonly HttpHeader[],
-  second: readonly HttpHeader[],
-): boolean {
-  if (first.length !== second.length) {
-    return false;
-  }
-  for (let index = 0; index < first.length; index += 1) {
-    const firstHeader = first[index];
-    const secondHeader = second[index];
-    if (
-      firstHeader === undefined ||
-      secondHeader === undefined ||
-      firstHeader.name !== secondHeader.name ||
-      firstHeader.value !== secondHeader.value
-    ) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function resolveDisplayBody(message: InspectorMessage): string {
@@ -203,6 +187,7 @@ function detectBodyLanguage(mimeType: string | null): CodeLanguage {
 export function HttpMessageInspector({
   kind,
   message,
+  messageKey = null,
   originalMessage,
   modifiedMessage,
   mimeType,
@@ -210,6 +195,9 @@ export function HttpMessageInspector({
   byteSize,
   editable = false,
   bodyTruncated = false,
+  rawText = null,
+  rawProblem = null,
+  onRawTextChange,
   onHeadersChange,
   onBodyChange,
   className,
@@ -252,30 +240,18 @@ export function HttpMessageInspector({
     [activeMessage, kind],
   );
 
-  const [rawDraft, setRawDraft] = useState<string>(expectedRawText);
-  const [rawError, setRawError] = useState<string | null>(null);
-  const skipRawSyncRef = useRef(false);
-
-  useEffect(() => {
-    if (skipRawSyncRef.current) {
-      skipRawSyncRef.current = false;
-      return;
-    }
-    setRawDraft(expectedRawText);
-    setRawError(null);
-  }, [expectedRawText]);
-
   const contentRef = useRef<HTMLDivElement | null>(null);
   const isReadOnly = !editable;
+  const shownMessage = messageKey ?? message.headers;
   // Runs after the editor's own effect, which has put the new message in by then.
   useEffect(() => {
     if (isReadOnly) {
       contentRef.current?.querySelector(MESSAGE_SCROLLER_SELECTOR)?.scrollTo(0, 0);
     }
-  }, [message.headers, isReadOnly]);
+  }, [shownMessage, isReadOnly]);
 
   // Editing changes the headers too, and typing must stay sharp.
-  useMotionBlur(contentRef, isReadOnly ? message.headers : null, "content");
+  useMotionBlur(contentRef, isReadOnly ? shownMessage : null, "content");
   useMotionBlur(contentRef, `${activeTab}:${snapshotView}`, "content");
 
   const bodyText = activeMessage.bodyText ?? "";
@@ -284,17 +260,18 @@ export function HttpMessageInspector({
   const canEditBody =
     editable && onBodyChange !== undefined && !bodyIsBinary && !bodyTruncated;
   const canEditRaw =
-    editable &&
-    !bodyIsBinary &&
-    !bodyTruncated &&
-    (onHeadersChange !== undefined || onBodyChange !== undefined);
+    editable && !bodyIsBinary && !bodyTruncated && onRawTextChange !== undefined;
 
-  const formattedBody = useMemo(
-    () => prettyFormatBody(bodyText, resolvedMimeType),
-    [bodyText, resolvedMimeType],
+  // Turning Pretty on already reformatted an editable JSON body, and doing it again would fight the typing.
+  const prettyRewritesBody = canEditBody && isSafeToSendPretty(resolvedMimeType);
+  const displayedBody = useMemo(
+    () =>
+      prettyEnabled && !prettyRewritesBody
+        ? prettyFormatBody(bodyText, resolvedMimeType)
+        : bodyText,
+    [bodyText, prettyEnabled, prettyRewritesBody, resolvedMimeType],
   );
-
-  const displayedBody = prettyEnabled && !bodyIsBinary ? formattedBody : bodyText;
+  const isBodyEditable = canEditBody && displayedBody === bodyText;
 
   const diffLines = useMemo(() => {
     if (originalSnapshot === null || modifiedSnapshot === null) {
@@ -307,46 +284,11 @@ export function HttpMessageInspector({
 
   const hasDiffChanges = diffLines.some((line) => line.kind !== "equal");
 
-  function handleRawChange(nextRaw: string): void {
-    setRawDraft(nextRaw);
-
-    if (!canEditRaw) {
-      return;
-    }
-
-    const parsedResult = parseRawHttpMessage(nextRaw);
-    if (!parsedResult.ok) {
-      setRawError(parsedResult.error);
-      return;
-    }
-
-    setRawError(null);
-
-    const parsedMessage = parsedResult.value;
-    const headersChanged =
-      !areHeadersEqual(activeMessage.headers, parsedMessage.headers) &&
-      onHeadersChange !== undefined;
-    const bodyChanged = parsedMessage.body !== bodyText && onBodyChange !== undefined;
-
-    if (!headersChanged && !bodyChanged) {
-      return;
-    }
-
-    skipRawSyncRef.current = true;
-
-    if (headersChanged) {
-      onHeadersChange(parsedMessage.headers);
-    }
-    if (bodyChanged) {
-      onBodyChange(parsedMessage.body);
-    }
-  }
-
   function handleTogglePretty(): void {
     const nextPretty = !prettyEnabled;
     setPrettyEnabled(nextPretty);
 
-    if (nextPretty && canEditBody && onBodyChange !== undefined && !bodyIsBinary) {
+    if (nextPretty && prettyRewritesBody) {
       const nextBody = prettyFormatBody(bodyText, resolvedMimeType);
       if (nextBody !== bodyText) {
         onBodyChange(nextBody);
@@ -420,9 +362,9 @@ export function HttpMessageInspector({
         }
       />
 
-      {activeTab === "raw" && rawError !== null && canEditRaw ? (
+      {rawProblem !== null && canEditRaw ? (
         <div className="http-inspector__notice" role="status">
-          {rawError}
+          {rawProblem}
         </div>
       ) : null}
 
@@ -435,8 +377,8 @@ export function HttpMessageInspector({
       <div ref={contentRef} className="http-inspector__content">
         {activeTab === "raw" ? (
           <CodeEditor
-            value={canEditRaw ? rawDraft : expectedRawText}
-            onChange={canEditRaw ? handleRawChange : undefined}
+            value={rawText ?? expectedRawText}
+            onChange={canEditRaw ? onRawTextChange : undefined}
             language="http"
             readOnly={!canEditRaw}
             ariaLabel={`Raw HTTP ${kind}`}
@@ -475,9 +417,9 @@ export function HttpMessageInspector({
             ) : (
               <CodeEditor
                 value={displayedBody}
-                onChange={canEditBody ? onBodyChange : undefined}
+                onChange={isBodyEditable ? onBodyChange : undefined}
                 language={detectBodyLanguage(resolvedMimeType)}
-                readOnly={!canEditBody}
+                readOnly={!isBodyEditable}
                 ariaLabel={`${headerTitle} body`}
               />
             )}

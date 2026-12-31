@@ -12,14 +12,14 @@ use crate::codec::{decode_body, extract_content_encoding, update_content_length_
 use crate::error::ProxyError;
 use crate::intercept::InterceptQueue;
 use crate::rules::{
-    apply_rewrite_rules, evaluate_intercept_rules, extract_primary_mime_type, MatchContext,
-    MutableHttpMessage, MAX_RULE_BODY_DECODE_BYTES,
+    apply_rewrite_rules_to_traffic, evaluate_intercept_rules, evaluate_response_intercept_rules,
+    extract_primary_mime_type, MatchContext, MutableHttpMessage, MAX_RULE_BODY_DECODE_BYTES,
 };
 use crate::storage::Storage;
 use crate::types::{
     Direction, FlowBatchEvent, FlowDetail, FlowId, FlowMessageSnapshot, FlowSummary, HttpHeader,
-    InterceptDecision, InterceptEvent, InterceptRule, PendingIntercept, ProxyConfig, RewriteRule,
-    RuleId,
+    InterceptDecision, InterceptEvent, InterceptRule, OriginalStartLine, PendingIntercept,
+    ProxyConfig, RewriteAction, RewriteRule, RuleId,
 };
 
 #[derive(Clone)]
@@ -104,10 +104,13 @@ pub struct FlowContext {
     pub path: String,
     pub query: Option<String>,
     pub protocol: String,
+    pub original_start_line: OriginalStartLine,
     pub request_original: FlowMessageSnapshot,
     pub request_modified: Option<FlowMessageSnapshot>,
     pub response_original: Option<FlowMessageSnapshot>,
     pub response_modified: Option<FlowMessageSnapshot>,
+    /// `None` when intercept was off as the request came through.
+    pub request_passes_intercept_rules: Option<bool>,
     pub matched_rule_ids: Vec<RuleId>,
     pub auto_modified: bool,
     pub manual_modified: bool,
@@ -230,19 +233,22 @@ impl Pipeline {
         let mut message = MutableHttpMessage::request(method, url, headers, body);
 
         let rewrite_rules = self.load_rewrite_rules().await?;
-        let rewrite_outcome = apply_rewrite_rules(&rewrite_rules, &mut message)?;
+        let rewrite_outcome = apply_rewrite_rules_to_traffic(&rewrite_rules, &mut message)?;
         let auto_modified = rewrite_outcome.modified;
         let matched_rule_ids = rewrite_outcome.matched_rule_ids;
         let mock_response = rewrite_outcome.mock_response;
         let mut manual_modified = false;
         let mut dropped = false;
         let mut force_response_intercept = false;
+        let mut request_passes_intercept_rules = None;
 
         if mock_response.is_none() && config.intercept_enabled {
             let intercept_rules = self.load_intercept_rules().await?;
             let match_context = build_message_match_context(&message)?;
 
-            if evaluate_intercept_rules(&intercept_rules, &match_context) {
+            let passes_rules = evaluate_intercept_rules(&intercept_rules, &match_context);
+            request_passes_intercept_rules = Some(passes_rules);
+            if passes_rules {
                 let pending_snapshot =
                     capture_snapshot(&message.headers, &message.body, max_capture_bytes);
                 let pending = PendingIntercept::from_snapshot(
@@ -258,6 +264,7 @@ impl Pipeline {
                 );
 
                 let decision = self.park_intercept(pending).await;
+                let message_before_edit = message.clone();
                 match decision {
                     InterceptDecision::ForwardOriginal => {}
                     InterceptDecision::ForwardModified {
@@ -276,7 +283,6 @@ impl Pipeline {
                             body_text,
                             body_base64,
                         )?;
-                        manual_modified = true;
                     }
                     InterceptDecision::ForwardAndInterceptResponse {
                         method: edited_method,
@@ -293,13 +299,13 @@ impl Pipeline {
                             body_text,
                             body_base64,
                         )?;
-                        manual_modified = true;
                         force_response_intercept = true;
                     }
                     InterceptDecision::Drop => {
                         dropped = true;
                     }
                 }
+                manual_modified = message != message_before_edit;
             }
         }
 
@@ -334,10 +340,16 @@ impl Pipeline {
             path,
             query,
             protocol,
+            original_start_line: OriginalStartLine {
+                method: original_method,
+                url: original_url,
+                status: None,
+            },
             request_original,
             request_modified,
             response_original: None,
             response_modified: None,
+            request_passes_intercept_rules,
             matched_rule_ids,
             auto_modified,
             manual_modified,
@@ -374,6 +386,7 @@ impl Pipeline {
         let config = self.read_config();
         let max_capture_bytes = config.max_body_capture_bytes;
         context.ttfb_ms = Some(ttfb_ms);
+        context.original_start_line.status = Some(status);
 
         let original_status = status;
         let original_headers = headers.clone();
@@ -390,12 +403,11 @@ impl Pipeline {
         );
 
         let rewrite_rules = self.load_rewrite_rules().await?;
-        let rewrite_outcome = apply_rewrite_rules(&rewrite_rules, &mut message)?;
+        let rewrite_outcome = apply_rewrite_rules_to_traffic(&rewrite_rules, &mut message)?;
 
         let auto_modified = context.auto_modified || rewrite_outcome.modified;
         let mut matched_rule_ids = context.matched_rule_ids.clone();
         matched_rule_ids.extend(rewrite_outcome.matched_rule_ids);
-        let mut manual_modified = context.manual_modified;
         let mut response_manually_modified = false;
 
         let intercept_rules = if force_response_intercept || !config.intercept_enabled {
@@ -408,7 +420,11 @@ impl Pipeline {
             true
         } else if let Some(rules) = intercept_rules.as_deref() {
             let match_context = build_message_match_context(&message)?;
-            evaluate_intercept_rules(rules, &match_context)
+            let request_passes_rules = match context.request_passes_intercept_rules {
+                Some(passes_rules) => passes_rules,
+                None => evaluate_intercept_rules(rules, &build_request_match_context(context)?),
+            };
+            evaluate_response_intercept_rules(rules, &match_context, request_passes_rules)
         } else {
             false
         };
@@ -430,6 +446,7 @@ impl Pipeline {
             );
 
             let decision = self.park_intercept(pending).await;
+            let message_before_edit = message.clone();
             match decision {
                 InterceptDecision::ForwardOriginal => {}
                 InterceptDecision::ForwardModified {
@@ -447,8 +464,6 @@ impl Pipeline {
                         body_text,
                         body_base64,
                     )?;
-                    manual_modified = true;
-                    response_manually_modified = true;
                 }
                 InterceptDecision::ForwardAndInterceptResponse {
                     method: _,
@@ -464,14 +479,14 @@ impl Pipeline {
                         body_text,
                         body_base64,
                     )?;
-                    manual_modified = true;
-                    response_manually_modified = true;
                 }
                 InterceptDecision::Drop => {
                     dropped = true;
                 }
             }
+            response_manually_modified = message != message_before_edit;
         }
+        let manual_modified = context.manual_modified || response_manually_modified;
 
         if dropped {
             context.dropped = true;
@@ -520,6 +535,54 @@ impl Pipeline {
             body: final_body,
             dropped: false,
         })
+    }
+
+    /// A live response starts before its body is known, so only its status and headers can change.
+    pub(crate) async fn begin_live_response(
+        &self,
+        context: &mut FlowContext,
+        status: u16,
+        headers: Vec<HttpHeader>,
+        ttfb_ms: u64,
+    ) -> Result<(u16, Vec<HttpHeader>), ProxyError> {
+        context.ttfb_ms = Some(ttfb_ms);
+        context.original_start_line.status = Some(status);
+        context.response_original = Some(FlowMessageSnapshot::from_parts(headers.clone(), &[]));
+
+        let mut message = MutableHttpMessage::response(
+            context.method.clone(),
+            context.url.clone(),
+            status,
+            headers,
+            Vec::new(),
+        );
+        let mut rewrite_rules = self.load_rewrite_rules().await?;
+        for rule in &mut rewrite_rules {
+            rule.actions.retain(|action| !rewrites_body(action));
+        }
+        let rewrite_outcome = apply_rewrite_rules_to_traffic(&rewrite_rules, &mut message)?;
+
+        let final_status = message.status.unwrap_or(status);
+        if rewrite_outcome.modified {
+            context.auto_modified = true;
+            context.response_modified = Some(FlowMessageSnapshot::from_parts(
+                message.headers.clone(),
+                &[],
+            ));
+        }
+        context
+            .matched_rule_ids
+            .extend(rewrite_outcome.matched_rule_ids);
+        context.status = Some(final_status);
+        context.mime_type = extract_primary_mime_type(&message.headers);
+        Ok((final_status, message.headers))
+    }
+
+    pub(crate) async fn open_live_flow(
+        &self,
+        context: FlowContext,
+    ) -> Result<FlowDetail, ProxyError> {
+        self.store_flow_detail(context, None).await
     }
 
     pub async fn complete_mock_flow(
@@ -599,6 +662,11 @@ impl Pipeline {
             started_at_ms: current_time_ms(),
             started_instant: Instant::now(),
             method: "GET".to_owned(),
+            original_start_line: OriginalStartLine {
+                method: "GET".to_owned(),
+                url: url.clone(),
+                status: None,
+            },
             url,
             scheme,
             host,
@@ -610,6 +678,7 @@ impl Pipeline {
             request_modified: None,
             response_original: None,
             response_modified: None,
+            request_passes_intercept_rules: None,
             matched_rule_ids: Vec::new(),
             auto_modified: false,
             manual_modified: false,
@@ -657,6 +726,7 @@ impl Pipeline {
         let response_snapshot = capture_snapshot(headers, body, max_capture_bytes);
 
         context.status = Some(status);
+        context.original_start_line.status = Some(status);
         context.mime_type = extract_primary_mime_type(headers);
         context.response_bytes = response_snapshot.size_bytes;
         context.response_original = Some(response_snapshot);
@@ -681,6 +751,15 @@ impl Pipeline {
         context: FlowContext,
         total_ms: Option<u64>,
     ) -> Result<FlowSummary, ProxyError> {
+        let detail = self.store_flow_detail(context, total_ms).await?;
+        Ok(detail.summary)
+    }
+
+    async fn store_flow_detail(
+        &self,
+        context: FlowContext,
+        total_ms: Option<u64>,
+    ) -> Result<FlowDetail, ProxyError> {
         let summary = FlowSummary {
             id: context.flow_id,
             started_at_ms: context.started_at_ms,
@@ -705,6 +784,7 @@ impl Pipeline {
 
         let mut detail = FlowDetail {
             summary,
+            original_start_line: Some(context.original_start_line),
             request_original: context.request_original,
             request_modified: context.request_modified,
             response_original: context.response_original,
@@ -713,38 +793,44 @@ impl Pipeline {
         };
 
         let pipeline = self.clone();
-        let summary = run_storage_blocking(self.storage(), move |storage| {
+        let detail = run_storage_blocking(self.storage(), move |storage| {
             // A session imported while this request was underway may have taken its id.
             while !storage.insert_flow_if_id_is_free(&detail)? {
                 pipeline.skip_stored_flow_ids(&storage)?;
                 detail.summary.id = FlowId(pipeline.next_flow_id());
             }
-            Ok(detail.summary)
+            Ok(detail)
         })
         .await?;
-        self.flow_batcher.push(summary.clone());
+        self.flow_batcher.push(detail.summary.clone());
 
-        Ok(summary)
+        Ok(detail)
     }
 
     async fn park_intercept(&self, pending: PendingIntercept) -> InterceptDecision {
         let flow_id = pending.flow_id;
         let direction = pending.direction;
         let receiver = self.intercept_queue.enqueue(pending.clone());
+
+        // Switching intercept or the proxy off empties the queue once, and this message may have just missed it.
+        if self.intercept_queue.is_closed() || !self.read_config().intercept_enabled {
+            self.intercept_queue.discard(flow_id);
+            return InterceptDecision::ForwardOriginal;
+        }
+
         let _ = self
             .intercept_sender
             .send(InterceptEvent::Queued { intercept: pending });
-
-        let decision = match receiver.await {
-            Ok(decision) => decision,
-            Err(_) => InterceptDecision::ForwardOriginal,
+        let _paused_message = PausedMessage {
+            pipeline: self,
+            flow_id,
+            direction,
         };
 
-        let _ = self
-            .intercept_sender
-            .send(InterceptEvent::Resolved { flow_id, direction });
-
-        decision
+        match receiver.await {
+            Ok(decision) => decision,
+            Err(_) => InterceptDecision::ForwardOriginal,
+        }
     }
 
     async fn load_rewrite_rules(&self) -> Result<Vec<RewriteRule>, ProxyError> {
@@ -755,6 +841,26 @@ impl Pipeline {
     async fn load_intercept_rules(&self) -> Result<Vec<InterceptRule>, ProxyError> {
         let storage = self.storage.clone();
         run_storage_blocking(storage, |storage| storage.list_intercept_rules()).await
+    }
+}
+
+/// Announces the end of a pause on drop, which also covers a client that hangs up while waiting.
+struct PausedMessage<'a> {
+    pipeline: &'a Pipeline,
+    flow_id: FlowId,
+    direction: Direction,
+}
+
+impl Drop for PausedMessage<'_> {
+    fn drop(&mut self) {
+        self.pipeline.intercept_queue.discard(self.flow_id);
+        let _ = self
+            .pipeline
+            .intercept_sender
+            .send(InterceptEvent::Resolved {
+                flow_id: self.flow_id,
+                direction: self.direction,
+            });
     }
 }
 
@@ -815,6 +921,29 @@ fn build_message_match_context(message: &MutableHttpMessage) -> Result<MatchCont
     )
 }
 
+/// Only for requests that intercept never saw, which nobody can have edited by hand.
+fn build_request_match_context(context: &FlowContext) -> Result<MatchContext, ProxyError> {
+    let request = context
+        .request_modified
+        .as_ref()
+        .unwrap_or(&context.request_original);
+    MatchContext::from_url(
+        Direction::Request,
+        &context.method,
+        &context.url,
+        None,
+        &request.headers,
+        request.body_text.as_deref(),
+    )
+}
+
+fn rewrites_body(action: &RewriteAction) -> bool {
+    matches!(
+        action,
+        RewriteAction::ReplaceBody { .. } | RewriteAction::PatchJson { .. }
+    )
+}
+
 fn websocket_url(handshake_url: &str) -> String {
     match handshake_url.strip_prefix("http") {
         Some(rest) => format!("ws{rest}"),
@@ -844,6 +973,10 @@ fn apply_edited_body(
     body_text: Option<String>,
     body_base64: Option<String>,
 ) -> Result<(), ProxyError> {
+    if body_text.is_none() && body_base64.is_none() {
+        return Ok(());
+    }
+
     // Edited text is already decompressed, while base64 carries the original, still encoded bytes.
     let content_encoding = if body_text.is_some() {
         None

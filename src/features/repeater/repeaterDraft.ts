@@ -3,6 +3,8 @@ import {
   formatFlowUrl,
   formatRawHttpRequest,
   parseRawHttpMessage,
+  restoreLineBreaks,
+  withEditorLineBreaks,
 } from "../../domain/httpFormat";
 import type {
   AppResult,
@@ -57,10 +59,6 @@ const BLANK_DRAFT: RepeaterDraft = {
 
 export function createBlankDraft(): RepeaterDraft {
   return BLANK_DRAFT;
-}
-
-function withEditorLineBreaks(text: string): string {
-  return text.replace(/\r\n?/g, "\n");
 }
 
 function parseTarget(targetText: string): RepeaterTarget | null {
@@ -166,14 +164,7 @@ function resolveBody(
   }
 
   const capturedText = capturedBody?.kind === "text" ? capturedBody.text : "";
-  if (editedBody === withEditorLineBreaks(capturedText)) {
-    return { kind: "text", text: capturedText };
-  }
-
-  // Multipart parts end in \r\n, and servers reject them without it.
-  const contentType = findHeaderValue(headers, "content-type")?.toLowerCase() ?? "";
-  const usesCrlf = capturedText.includes("\r\n") || contentType.startsWith("multipart/");
-  return { kind: "text", text: usesCrlf ? editedBody.replace(/\n/g, "\r\n") : editedBody };
+  return { kind: "text", text: restoreLineBreaks(editedBody, capturedText, headers) };
 }
 
 function measureBody(body: RepeaterBody, capturedBody: CapturedBody | null): number {
