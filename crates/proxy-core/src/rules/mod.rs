@@ -3,9 +3,9 @@ pub mod mutator;
 
 pub use matcher::{
     compile_condition_list, conditions_match, default_intercept_rules,
-    evaluate_compiled_conditions, evaluate_intercept_rules, evaluate_response_intercept_rules,
-    extract_primary_mime_type, matching_intercept_rule_ids, validate_condition,
-    validate_intercept_rule, CompiledCondition, MatchContext,
+    evaluate_compiled_conditions, evaluate_intercept_rules, extract_primary_mime_type,
+    matching_intercept_rule_ids, validate_condition, validate_intercept_rule, CompiledCondition,
+    MatchContext,
 };
 pub use mutator::{
     apply_rewrite_rules, apply_rewrite_rules_to_traffic, remove_json_pointer, set_json_pointer,
@@ -14,9 +14,7 @@ pub use mutator::{
 };
 
 use crate::error::ProxyError;
-use crate::types::{
-    Direction, InterceptRule, RewriteRule, RuleTestInput, RuleTestMessage, RuleTestResult,
-};
+use crate::types::{InterceptRule, RewriteRule, RuleTestInput, RuleTestMessage, RuleTestResult};
 
 pub fn test_rule_match(
     input: &RuleTestInput,
@@ -32,27 +30,8 @@ pub fn test_rule_match(
         input.body_text.as_deref(),
     )?;
 
-    let mut matched_intercept_rule_ids = matching_intercept_rule_ids(intercept_rules, &context);
-    let intercept_matched = match input.direction {
-        Direction::Request => evaluate_intercept_rules(intercept_rules, &context),
-        Direction::Response => {
-            // The tester only knows the address of the request behind this response.
-            let request_context = MatchContext::from_url(
-                Direction::Request,
-                &input.method,
-                &input.url,
-                None,
-                &[],
-                None,
-            )?;
-            if matched_intercept_rule_ids.is_empty() {
-                matched_intercept_rule_ids =
-                    matching_intercept_rule_ids(intercept_rules, &request_context);
-            }
-            let request_passes_rules = evaluate_intercept_rules(intercept_rules, &request_context);
-            evaluate_response_intercept_rules(intercept_rules, &context, request_passes_rules)
-        }
-    };
+    let intercept_matched = evaluate_intercept_rules(intercept_rules, &context);
+    let matched_intercept_rule_ids = matching_intercept_rule_ids(intercept_rules, &context);
 
     let mut message = MutableHttpMessage {
         direction: input.direction,
@@ -296,45 +275,5 @@ mod tests {
         };
         let error = test_rule_match(&input, &[], &[bad_rule]).expect_err("bad regex");
         assert!(matches!(error, ProxyError::InvalidRegex(_)));
-    }
-
-    #[test]
-    fn a_response_is_tested_against_the_rules_for_its_request() {
-        let rule = InterceptRule {
-            id: RuleId("one-host".to_owned()),
-            name: "One host".to_owned(),
-            enabled: true,
-            sort_order: 0,
-            direction: Direction::Request,
-            action: RuleActionMode::Include,
-            combinator: Combinator::All,
-            conditions: vec![Condition {
-                field: ConditionField::Host,
-                header_name: None,
-                match_mode: MatchMode::Exact,
-                value: "api.example.com".to_owned(),
-                case_sensitive: false,
-                negate: false,
-            }],
-        };
-        for (url, is_paused) in [
-            ("https://api.example.com/", true),
-            ("https://other.example.com/", false),
-        ] {
-            let input = RuleTestInput {
-                direction: Direction::Response,
-                method: "GET".to_owned(),
-                url: url.to_owned(),
-                status: Some(200),
-                headers: Vec::new(),
-                body_text: None,
-            };
-            let result = test_rule_match(&input, std::slice::from_ref(&rule), &[]).expect("test");
-            assert_eq!(result.intercept_matched, is_paused, "{url}");
-            assert_eq!(
-                result.matched_intercept_rule_ids.contains(&rule.id),
-                is_paused
-            );
-        }
     }
 }

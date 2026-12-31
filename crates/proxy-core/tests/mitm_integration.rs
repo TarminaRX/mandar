@@ -802,6 +802,10 @@ async fn mock_response_rule_short_circuits_upstream() {
 async fn manual_request_intercept_forward_modified_and_drop() {
     let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
     proxy
+        .save_intercept_rule(pause_every_response())
+        .await
+        .expect("save rule");
+    proxy
         .set_intercept_enabled(true)
         .await
         .expect("enable intercept");
@@ -1268,6 +1272,10 @@ async fn flusher_starts_when_service_is_created_outside_runtime() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn compressed_response_is_readable_editable_and_forwarded_untouched() {
     let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .save_intercept_rule(pause_every_response())
+        .await
+        .expect("save rule");
     let compressed_body = gzip_encode(br#"{"token":"compressed-marker"}"#);
     let upstream_body = compressed_body.clone();
     let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(move |_| HttpResponseSpec {
@@ -1357,6 +1365,10 @@ async fn compressed_response_is_readable_editable_and_forwarded_untouched() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn header_edits_keep_content_encoding_on_compressed_binary_bodies() {
     let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
+    proxy
+        .save_intercept_rule(pause_every_response())
+        .await
+        .expect("save rule");
     proxy
         .set_intercept_enabled(true)
         .await
@@ -2095,6 +2107,10 @@ async fn a_paused_request_leaves_the_queue_when_its_client_disconnects() {
 async fn stopping_the_proxy_releases_paused_requests_and_their_responses() {
     let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
     proxy
+        .save_intercept_rule(pause_every_response())
+        .await
+        .expect("save rule");
+    proxy
         .set_intercept_enabled(true)
         .await
         .expect("enable intercept");
@@ -2547,49 +2563,67 @@ fn only_pause_requests_to(path: &str) -> InterceptRule {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn request_rules_also_limit_which_responses_pause() {
+async fn a_response_pauses_only_when_it_was_asked_for() {
     let (proxy, proxy_addr, _data_dir) = start_default_proxy().await;
-    let (upstream_addr, _upstream_task) = spawn_http_server(Arc::new(|request| {
-        if request.path == "/slow" {
-            std::thread::sleep(Duration::from_millis(300));
-        }
-        HttpResponseSpec::json(200, &json!({}))
-    }))
-    .await;
+    proxy
+        .set_intercept_enabled(true)
+        .await
+        .expect("enable intercept");
+    let (upstream_addr, _upstream_task) =
+        spawn_http_server(Arc::new(|_| HttpResponseSpec::json(200, &json!({})))).await;
     let send = |path: &str| {
         let url = format!("http://{upstream_addr}{path}");
         tokio::spawn(async move {
             send_proxy_http(proxy_addr, "GET", &url, Vec::new(), Vec::new()).await
         })
     };
-    proxy
-        .save_intercept_rule(only_pause_requests_to("/watched"))
-        .await
-        .expect("save rule");
-
-    // Its request came through while intercept was still off.
-    let earlier_request = send("/slow");
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    proxy
-        .set_intercept_enabled(true)
-        .await
-        .expect("enable intercept");
-    for request in [earlier_request, send("/other")] {
+    let finish = |request: JoinHandle<ClientResponse>| async move {
         let response = tokio::time::timeout(Duration::from_secs(2), request)
             .await
-            .expect("other responses must not pause")
+            .expect("the response goes through")
             .expect("request task");
         assert_eq!(response.status, 200);
-    }
+    };
 
-    let watched_request = send("/watched");
-    for direction in [Direction::Request, Direction::Response] {
-        let pending = wait_for_pending_intercept(&proxy, |item| item.direction == direction).await;
-        proxy
-            .resolve_intercept(pending.flow_id, InterceptDecision::ForwardOriginal)
-            .expect("forward");
+    let forwarded = send("/forward");
+    let pending = wait_for_pending_intercept(&proxy, |_| true).await;
+    proxy
+        .resolve_intercept(pending.flow_id, InterceptDecision::ForwardOriginal)
+        .expect("forward");
+    finish(forwarded).await;
+
+    let forwarded_with_response = send("/forward-and-response");
+    let pending = wait_for_pending_intercept(&proxy, |_| true).await;
+    let decision = unedited_forward_and_intercept_response(&pending);
+    proxy
+        .resolve_intercept(pending.flow_id, decision)
+        .expect("forward and pause the response");
+    let is_response = |item: &PendingIntercept| item.direction == Direction::Response;
+    let pending = wait_for_pending_intercept(&proxy, is_response).await;
+    proxy
+        .resolve_intercept(pending.flow_id, InterceptDecision::ForwardOriginal)
+        .expect("forward response");
+    finish(forwarded_with_response).await;
+
+    for rule in [only_pause_requests_to("/nothing"), pause_every_response()] {
+        proxy.save_intercept_rule(rule).await.expect("save rule");
     }
-    assert_eq!(watched_request.await.expect("request task").status, 200);
+    let paused_by_rule = send("/rule");
+    let pending = wait_for_pending_intercept(&proxy, is_response).await;
+    proxy
+        .resolve_intercept(pending.flow_id, InterceptDecision::ForwardOriginal)
+        .expect("forward response");
+    finish(paused_by_rule).await;
+}
+
+fn pause_every_response() -> InterceptRule {
+    InterceptRule {
+        id: RuleId("every-response".to_owned()),
+        name: "Every response".to_owned(),
+        direction: Direction::Response,
+        conditions: Vec::new(),
+        ..only_pause_requests_to("/")
+    }
 }
 
 /// An event stream held open by the test, as seen from both ends.

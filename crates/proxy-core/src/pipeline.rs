@@ -12,8 +12,8 @@ use crate::codec::{decode_body, extract_content_encoding, update_content_length_
 use crate::error::ProxyError;
 use crate::intercept::InterceptQueue;
 use crate::rules::{
-    apply_rewrite_rules_to_traffic, evaluate_intercept_rules, evaluate_response_intercept_rules,
-    extract_primary_mime_type, MatchContext, MutableHttpMessage, MAX_RULE_BODY_DECODE_BYTES,
+    apply_rewrite_rules_to_traffic, evaluate_intercept_rules, extract_primary_mime_type,
+    MatchContext, MutableHttpMessage, MAX_RULE_BODY_DECODE_BYTES,
 };
 use crate::storage::Storage;
 use crate::types::{
@@ -109,8 +109,6 @@ pub struct FlowContext {
     pub request_modified: Option<FlowMessageSnapshot>,
     pub response_original: Option<FlowMessageSnapshot>,
     pub response_modified: Option<FlowMessageSnapshot>,
-    /// `None` when intercept was off as the request came through.
-    pub request_passes_intercept_rules: Option<bool>,
     pub matched_rule_ids: Vec<RuleId>,
     pub auto_modified: bool,
     pub manual_modified: bool,
@@ -240,15 +238,12 @@ impl Pipeline {
         let mut manual_modified = false;
         let mut dropped = false;
         let mut force_response_intercept = false;
-        let mut request_passes_intercept_rules = None;
 
         if mock_response.is_none() && config.intercept_enabled {
             let intercept_rules = self.load_intercept_rules().await?;
             let match_context = build_message_match_context(&message)?;
 
-            let passes_rules = evaluate_intercept_rules(&intercept_rules, &match_context);
-            request_passes_intercept_rules = Some(passes_rules);
-            if passes_rules {
+            if evaluate_intercept_rules(&intercept_rules, &match_context) {
                 let pending_snapshot =
                     capture_snapshot(&message.headers, &message.body, max_capture_bytes);
                 let pending = PendingIntercept::from_snapshot(
@@ -349,7 +344,6 @@ impl Pipeline {
             request_modified,
             response_original: None,
             response_modified: None,
-            request_passes_intercept_rules,
             matched_rule_ids,
             auto_modified,
             manual_modified,
@@ -420,11 +414,7 @@ impl Pipeline {
             true
         } else if let Some(rules) = intercept_rules.as_deref() {
             let match_context = build_message_match_context(&message)?;
-            let request_passes_rules = match context.request_passes_intercept_rules {
-                Some(passes_rules) => passes_rules,
-                None => evaluate_intercept_rules(rules, &build_request_match_context(context)?),
-            };
-            evaluate_response_intercept_rules(rules, &match_context, request_passes_rules)
+            evaluate_intercept_rules(rules, &match_context)
         } else {
             false
         };
@@ -678,7 +668,6 @@ impl Pipeline {
             request_modified: None,
             response_original: None,
             response_modified: None,
-            request_passes_intercept_rules: None,
             matched_rule_ids: Vec::new(),
             auto_modified: false,
             manual_modified: false,
@@ -918,22 +907,6 @@ fn build_message_match_context(message: &MutableHttpMessage) -> Result<MatchCont
         message.status,
         &message.headers,
         body_text.as_deref(),
-    )
-}
-
-/// Only for requests that intercept never saw, which nobody can have edited by hand.
-fn build_request_match_context(context: &FlowContext) -> Result<MatchContext, ProxyError> {
-    let request = context
-        .request_modified
-        .as_ref()
-        .unwrap_or(&context.request_original);
-    MatchContext::from_url(
-        Direction::Request,
-        &context.method,
-        &context.url,
-        None,
-        &request.headers,
-        request.body_text.as_deref(),
     )
 }
 
