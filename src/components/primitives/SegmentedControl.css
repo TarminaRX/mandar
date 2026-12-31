@@ -82,8 +82,9 @@
 
 /* The lens shows its own bent copy of the labels, so the flat ones are cut away under it. */
 .segmented-control--glass .segmented-control__item {
-  --lens-start: calc((var(--segmented-index, 0) - var(--item-index)) * 100%);
-  --lens-end: calc((var(--segmented-index, 0) - var(--item-index) + 1) * 100%);
+  /* WebKit hides the whole label when the gradient starts past its end, so both edges stay inside it. */
+  --lens-start: clamp(0%, (var(--segmented-index, 0) - var(--item-index)) * 100%, 100%);
+  --lens-end: clamp(0%, (var(--segmented-index, 0) - var(--item-index) + 1) * 100%, 100%);
   mask-image: linear-gradient(
     90deg,
     #000 var(--lens-start),
