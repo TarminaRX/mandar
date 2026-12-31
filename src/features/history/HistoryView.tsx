@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -137,12 +138,12 @@ export function HistoryView({
     flowHistory.removeFlow(flow.id);
   }
 
-  function handleOpenContextMenu(
-    flow: FlowSummary,
-    position: VirtualFlowTableContextMenuPosition,
-  ): void {
-    setContextMenu({ flowId: flow.id, x: position.x, y: position.y });
-  }
+  const handleOpenContextMenu = useCallback(
+    (flow: FlowSummary, position: VirtualFlowTableContextMenuPosition): void => {
+      setContextMenu({ flowId: flow.id, x: position.x, y: position.y });
+    },
+    [],
+  );
 
   function handleContextAction(actionId: string): void {
     const flowId = contextMenu?.flowId;

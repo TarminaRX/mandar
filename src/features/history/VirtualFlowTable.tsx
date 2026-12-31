@@ -11,17 +11,11 @@ import {
   type ReactElement,
   type UIEvent,
 } from "react";
-import {
-  classifyStatus,
-  formatByteSize,
-  formatDurationMs,
-} from "../../domain/httpFormat";
 import type { FlowId, FlowSummary } from "../../domain/types";
-import { isWebSocketFlow } from "../../domain/webSocketMessages";
 import { useLiquidGlass } from "../../components/glass/LiquidGlassContext";
 import { classNames } from "../../components/primitives/classNames";
-import { Icon } from "../../components/primitives/Icon";
 import { findFlowIndex } from "./flowList";
+import { FlowRow } from "./FlowRow";
 import { resolveRowNavigation } from "./rowNavigation";
 import "./VirtualFlowTable.css";
 
@@ -93,53 +87,6 @@ function clampColumnWidth(width: number, minWidth: number): number {
   return Math.min(MAX_COLUMN_WIDTH, Math.max(minWidth, width));
 }
 
-function formatFlowStatus(flow: FlowSummary): string {
-  if (flow.status !== null) {
-    return String(flow.status);
-  }
-  if (flow.dropped) {
-    return "Dropped";
-  }
-  if (flow.error !== null) {
-    return "Error";
-  }
-  return "-";
-}
-
-function statusToneClass(flow: FlowSummary): string | undefined {
-  const statusClass = classifyStatus(flow.status);
-  if (statusClass === "4xx") {
-    return "flow-table__status--4xx";
-  }
-  if (statusClass === "5xx" || flow.dropped || flow.error !== null) {
-    return "flow-table__status--5xx";
-  }
-  return undefined;
-}
-
-function formatFlowType(flow: FlowSummary): string {
-  if (isWebSocketFlow(flow)) {
-    return flow.scheme;
-  }
-  return formatShortMimeType(flow.mimeType);
-}
-
-function formatShortMimeType(mimeType: string | null): string {
-  if (mimeType === null) {
-    return "";
-  }
-  const mediaType = mimeType.split(";")[0] ?? mimeType;
-  const subtype = mediaType.split("/")[1] ?? mediaType;
-  return subtype.split("+")[0] ?? subtype;
-}
-
-function buildDisplayPath(flow: FlowSummary): string {
-  if (flow.query !== null && flow.query.length > 0) {
-    return `${flow.path}?${flow.query}`;
-  }
-  return flow.path.length > 0 ? flow.path : "/";
-}
-
 export function VirtualFlowTable({
   flows,
   selectedFlowId,
@@ -199,17 +146,23 @@ export function VirtualFlowTable({
     }
   }
 
-  function handleRowClick(flow: FlowSummary): void {
-    scrollRef.current?.focus({ preventScroll: true });
-    onSelectFlow(flow.id);
-  }
+  const handleRowClick = useCallback(
+    (flow: FlowSummary): void => {
+      scrollRef.current?.focus({ preventScroll: true });
+      onSelectFlow(flow.id);
+    },
+    [onSelectFlow],
+  );
 
-  function handleRowContextMenu(flow: FlowSummary, event: MouseEvent<HTMLDivElement>): void {
-    event.preventDefault();
-    scrollRef.current?.focus({ preventScroll: true });
-    onSelectFlow(flow.id);
-    onOpenContextMenu(flow, { x: event.clientX, y: event.clientY });
-  }
+  const handleRowContextMenu = useCallback(
+    (flow: FlowSummary, event: MouseEvent<HTMLDivElement>): void => {
+      event.preventDefault();
+      scrollRef.current?.focus({ preventScroll: true });
+      onSelectFlow(flow.id);
+      onOpenContextMenu(flow, { x: event.clientX, y: event.clientY });
+    },
+    [onSelectFlow, onOpenContextMenu],
+  );
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     const currentIndex = selectedFlowId === null ? -1 : findFlowIndex(flows, selectedFlowId);
@@ -416,77 +369,19 @@ export function VirtualFlowTable({
 
               // Counted from the oldest flow so stripes stay put when newer flows arrive.
               const isStriped = (flows.length - virtualRow.index) % 2 === 0;
-              const isSelected = flow.id === selectedFlowId;
-              const isModified = flow.autoModified || flow.manualModified;
-              const rowStyle: CSSProperties = {
-                height: `${virtualRow.size}px`,
-                transform: `translateY(${virtualRow.start - HEADER_HEIGHT}px)`,
-              };
 
               return (
-                <div
+                <FlowRow
                   key={flow.id}
-                  role="row"
-                  aria-rowindex={virtualRow.index + 2}
-                  aria-selected={isSelected}
-                  className={classNames(
-                    "flow-table__row",
-                    isStriped && "flow-table__row--striped",
-                    isSelected && "is-selected",
-                  )}
-                  style={rowStyle}
-                  onClick={() => handleRowClick(flow)}
-                  onContextMenu={(event) => handleRowContextMenu(flow, event)}
-                >
-                  <div
-                    role="gridcell"
-                    className="flow-table__cell flow-table__cell--id flow-table__cell--secondary"
-                  >
-                    <span className="flow-table__id tabular-nums">{flow.id}</span>
-                    {isModified ? (
-                      <span className="flow-table__modified" title="Modified">
-                        <Icon name="pencil" />
-                      </span>
-                    ) : null}
-                  </div>
-                  <div role="gridcell" className="flow-table__cell flow-table__cell--host">
-                    {flow.host}
-                  </div>
-                  <div role="gridcell" className="flow-table__cell flow-table__cell--secondary">
-                    {flow.method}
-                  </div>
-                  <div role="gridcell" className="flow-table__cell flow-table__cell--secondary">
-                    {buildDisplayPath(flow)}
-                  </div>
-                  <div
-                    role="gridcell"
-                    className={classNames(
-                      "flow-table__cell tabular-nums",
-                      statusToneClass(flow),
-                    )}
-                  >
-                    {formatFlowStatus(flow)}
-                  </div>
-                  <div
-                    role="gridcell"
-                    className="flow-table__cell flow-table__cell--secondary"
-                    title={isWebSocketFlow(flow) ? "WebSocket" : (flow.mimeType ?? undefined)}
-                  >
-                    {formatFlowType(flow)}
-                  </div>
-                  <div
-                    role="gridcell"
-                    className="flow-table__cell flow-table__cell--secondary flow-table__cell--numeric tabular-nums"
-                  >
-                    {formatByteSize(flow.responseBytes)}
-                  </div>
-                  <div
-                    role="gridcell"
-                    className="flow-table__cell flow-table__cell--secondary flow-table__cell--numeric tabular-nums"
-                  >
-                    {formatDurationMs(flow.totalMs)}
-                  </div>
-                </div>
+                  flow={flow}
+                  rowIndex={virtualRow.index}
+                  height={virtualRow.size}
+                  offsetTop={virtualRow.start - HEADER_HEIGHT}
+                  isStriped={isStriped}
+                  isSelected={flow.id === selectedFlowId}
+                  onClick={handleRowClick}
+                  onContextMenu={handleRowContextMenu}
+                />
               );
             })}
           </div>
